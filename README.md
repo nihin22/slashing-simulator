@@ -42,6 +42,12 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 - Graphics setting in the menu (Low, Normal, High), and the game lowers its own resolution if the computer cannot keep up.
 - `?seed=123` in the address plays a specific island again.
 
+## Privacy
+
+- No login, no database, no cookies, no analytics. Nothing about you is stored on a server, shared or sold.
+- Only the graphics setting and whether music is on are kept in your own browser (local storage).
+- The page is served by GitHub Pages and three.js by unpkg. Like any website, they can see technical data such as your IP address.
+
 ## Licence
 
 MIT.
