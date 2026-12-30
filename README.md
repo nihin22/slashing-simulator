@@ -13,6 +13,8 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 - Slash monsters to get **coins**. Monsters only attack when you come within their range. Skeleton archers and mages shoot from a distance, but not very precisely.
 - Spend coins on **chests**: 20, 60, 150 or 300 coins. The dearer the chest, the better the odds of rare, epic and legendary **power-ups**. Power-ups stack without limit. Tab shows yours, all power-ups in the game and the chest odds.
 - **Tombstones** wake three monsters of one kind: grave guardians (hit hard), ghosts (teleport behind you), bomb skeletons (run in and explode), skeleton archers (shoot from afar) or giant slimes (split when they die). Beat all three for a free golden chest.
+- The smiths also sell **crossbows** for shooting from a distance; your bolts stick in trees too. Every weapon has a **special attack** on right click, and you can **dodge roll**.
+- Some nights are a **blood moon**: twice the monsters, twice the coins.
 - A monster about to strike glows red and shows a red patch on the ground where the blow will land. Step out of it. Arrows and magic stop at trees, rocks and walls (arrows stay stuck), and archers walk around for a clear shot.
 - A fallen team mate can be helped up by holding E next to them, or brought back at the statue in any village for coins. Otherwise they get up at dawn.
 - Eat **apples** under the trees for health. The **smiths** in the three villages sell weapons, armour and healing potions.
@@ -26,6 +28,9 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 | WASD, mouse | Move, look |
 | Shift | Sprint (uses stamina) |
 | Space | Jump |
+| Ctrl, or tap a direction twice | Dodge roll (uses stamina, cannot be hit while rolling) |
+| Right click | Special attack: sword lunge, axe spin or crossbow volley |
+| 1 / 2, mouse wheel | Sword or crossbow |
 | Left click | Slash (hold to keep slashing) |
 | E | Open chest, wake tombstone, talk to a smith |
 | Q | Drink a healing potion |

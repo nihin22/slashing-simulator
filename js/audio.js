@@ -76,6 +76,10 @@ export const sfx = {
   eat() { if (!ok()) return; const d = out(); [0, 0.09].forEach((t) => noise({ len: 0.07, vol: 0.25, f: 2200, q: 2, delay: t, dest: d })); tone({ f: 520, f2: 780, type: "triangle", len: 0.18, vol: 0.08, delay: 0.15, dest: d }); },
   bow(pos) { if (!ok()) return; const d = out(pos, 1, 45); tone({ f: 180, f2: 90, type: "triangle", len: 0.12, vol: 0.2, dest: d }); noise({ len: 0.15, vol: 0.15, f: 2500, f2: 900, q: 2, dest: d }); },
   thunk(pos) { if (!ok()) return; const d = out(pos, 0.8, 30); tone({ f: 260, f2: 120, type: "triangle", len: 0.08, vol: 0.2, dest: d }); noise({ len: 0.05, vol: 0.15, type: "lowpass", f: 900, dest: d }); },
+  roll() { if (!ok()) return; noise({ len: 0.25, vol: 0.18, type: "lowpass", f: 500, f2: 200, attack: 0.02, dest: out() }); },
+  shoot() { if (!ok()) return; const d = out(); tone({ f: 220, f2: 110, type: "triangle", len: 0.1, vol: 0.18, dest: d }); noise({ len: 0.12, vol: 0.15, f: 2200, f2: 800, q: 2, dest: d }); },
+  special() { if (!ok()) return; const d = out(); noise({ len: 0.4, vol: 0.3, f: 300, f2: 2600, q: 1, attack: 0.05, dest: d }); tone({ f: 330, f2: 660, type: "sawtooth", len: 0.3, vol: 0.06, lp: 1500, dest: d }); },
+  bloodmoon() { if (!ok()) return; const d = out(); [0, 0.5, 1].forEach((t) => tone({ f: 98, f2: 92, type: "sawtooth", len: 1.2, vol: 0.12, lp: 600, delay: t, dest: d })); },
   victory() { if (!ok()) return; const d = out(); [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone({ f, type: "triangle", len: 0.35, vol: 0.13, delay: i * 0.12, dest: d })); },
   death() { if (!ok()) return; const d = out(); [392, 330, 262, 196].forEach((f, i) => tone({ f, type: "triangle", len: 0.5, vol: 0.13, delay: i * 0.25, dest: d })); },
 };

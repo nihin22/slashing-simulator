@@ -5,7 +5,7 @@ import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 
 const CHAR_FILES = { minion: "skeleton_minion", warrior: "skeleton_warrior", rogue: "skeleton_rogue", mage: "skeleton_mage", knight: "knight" };
 const WEAPON_FILES = { blade: "Skeleton_Blade", axe: "Skeleton_Axe", crossbow: "Skeleton_Crossbow", shield: "Skeleton_Shield_Small_A", staff: "Skeleton_Staff",
-  sword_1handed: "sword_1handed", sword_2handed: "sword_2handed", sword_2handed_color: "sword_2handed_color", axe_1handed: "axe_1handed", axe_2handed: "axe_2handed", dagger: "dagger" };
+  sword_1handed: "sword_1handed", sword_2handed: "sword_2handed", sword_2handed_color: "sword_2handed_color", axe_1handed: "axe_1handed", axe_2handed: "axe_2handed", dagger: "dagger", crossbow_1handed: "crossbow_1handed", crossbow_2handed: "crossbow_2handed", arrow: "arrow" };
 const src = {}, weapons = {};
 const loader = new GLTFLoader();
 const load = (url) => new Promise((res, rej) => loader.load(url, res, undefined, rej));

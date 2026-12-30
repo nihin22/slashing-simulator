@@ -87,6 +87,12 @@ export const WEAPONS = [
   { id: "crystal", name: "Krystalsværd", dmg: 60, time: 0.48, range: 3.3, price: 2000, color: 0x8fe3ff, len: 1.45, glow: 0x1a5a77, model: "sword_2handed_color", tint: 0x9fe9ff, desc: "Lyser blåt i mørket." },
   { id: "dragon", name: "Dragedræber", dmg: 110, time: 0.55, range: 3.6, price: 5500, color: 0xff7a2e, len: 1.65, glow: 0x6a1a00, model: "sword_2handed_color", tint: 0xff8a50, desc: "Lavet af en drages tand." },
 ];
+// crossbows: a second weapon slot (key 2) for shooting from a distance
+export const BOWS = [
+  { id: "hunt", name: "Jagtarmbrøst", dmg: 14, time: 0.8, speed: 48, price: 200, model: "crossbow_1handed", desc: "Let og hurtig at lade." },
+  { id: "heavy", name: "Tung armbrøst", dmg: 36, time: 0.95, speed: 55, price: 900, model: "crossbow_2handed", desc: "Langsom, men pilene slår hårdt." },
+  { id: "crystalbow", name: "Krystalarmbrøst", dmg: 72, time: 0.75, speed: 62, price: 2600, model: "crossbow_2handed", tint: 0x9fe9ff, glow: 0x1a5a77, desc: "Skyder lysende pile." },
+];
 export const ARMORS = [
   { id: "none", name: "Ingen rustning", block: 0, hp: 0, price: 0, desc: "Bare dit tøj." },
   { id: "leather", name: "Læderrustning", block: 0.1, hp: 10, price: 80, desc: "Let og billig." },

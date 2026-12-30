@@ -2,7 +2,7 @@
 // Play alone or with friends (peer-to-peer with PeerJS: the host's browser runs the monsters, the others send what they do).
 import * as THREE from "three";
 import { createWorld, ISLAND_R, SIZE, TOMB_TYPES } from "./world.js";
-import { POWERUPS, RARITY, RARITIES, byId, rollPowerup, stats, WEAPONS, ARMORS, POTION, CHESTS, chestDef, oddsText, DIFFICULTY } from "./powerups.js";
+import { POWERUPS, RARITY, RARITIES, byId, rollPowerup, stats, WEAPONS, BOWS, ARMORS, POTION, CHESTS, chestDef, oddsText, DIFFICULTY } from "./powerups.js";
 import { MOBS, BOSSES, spawnMob, spawnBoss, updateMobs, updateHazards, clearHazards, makeHazard, mobSnapshot, applyMobSnapshot, updatePuppets, splitSlime, dieAnim } from "./mobs.js";
 import { initAudio, sfx, setListener, setMusic, toggleMusic, volume, setVolume } from "./audio.js";
 import { modelsReady, makeCharacter, makeWeapon, holdWeapon } from "./models.js";
@@ -51,6 +51,7 @@ const P = {
   pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: Math.PI, pitch: 0, name: "",
   hp: 100, stamina: 100, staminaT: 0, coins: 0, n: {}, weapon: WEAPONS[0], armor: ARMORS[0], owned: { wood: true }, ownedArmor: { none: true }, onGround: true, airLeft: 0,
   attackCd: 0, swingT: -1, swingHit: false, swings: 0, hitCount: 0, iframe: 0, dead: false, potions: 0,
+  bow: null, ownedBows: {}, slot: "melee", specialCd: 0, dash: 0, spin: 0, spinTick: 0, roll: 0, rollDir: new THREE.Vector3(), dashHit: new Set(), lastTap: {},
 };
 let S = stats(P.n, P.weapon, P.armor);
 const restat = () => { const old = S.maxHp; S = stats(P.n, P.weapon, P.armor); if (S.maxHp > old) P.hp += S.maxHp - old; P.hp = Math.min(P.hp, S.maxHp); };
@@ -81,7 +82,14 @@ G.shake = (a) => { shakeA = Math.max(shakeA, a); };
 const hand = new THREE.Group(); camera.add(hand); hand.scale.setScalar(0.5);
 const handPivot = new THREE.Group(); hand.add(handPivot);
 function buildWeapon() {
-  handPivot.clear(); const w = P.weapon;
+  handPivot.clear();
+  if (P.slot === "bow" && P.bow) {
+    const m = makeWeapon(P.bow);
+    if (m) { m.rotation.set(0, Math.PI, 0); const box = new THREE.Box3().setFromObject(m), len = box.max.z - box.min.z; m.scale.multiplyScalar(1.6 / len); m.position.set(-0.3, 0.3, 0.2); handPivot.add(m); }
+    else { const b = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.5), new THREE.MeshLambertMaterial({ color: 0x6b4a2f })); handPivot.add(b); }
+    return;
+  }
+  const w = P.weapon;
   // the real model when it has loaded; it is scaled so the swing reach looks the same for every weapon
   const model = makeWeapon(w);
   if (model) { const box = new THREE.Box3().setFromObject(model), len = box.max.y - box.min.y; model.scale.multiplyScalar((w.len + 0.35) / len); model.position.y = -0.1; handPivot.add(model); return; }
@@ -99,6 +107,9 @@ buildWeapon();
 function animateHand(moving) {
   const bob = moving && P.onGround ? Math.sin(G.time * 11) * 0.025 : 0;
   hand.position.set(0.42, -0.38 + bob, -0.7); hand.visible = !P.dead;
+  if (P.slot === "bow") { handPivot.rotation.set(0, 0, 0); handPivot.position.set(0, P.attackCd > 0 ? -0.08 * Math.max(0, P.attackCd / S.attackTime) : 0, 0); return; }
+  if (P.spin > 0) { handPivot.rotation.set(-1.5, G.time * 18, 0.4); handPivot.position.set(-0.3, 0, -0.2); return; }
+  if (P.dash > 0) { handPivot.rotation.set(-1.6, 0, 0.2); handPivot.position.set(-0.3, 0.1, -0.5); return; }
   if (P.swingT >= 0) {
     const t = P.swingT, k = t < 0.45 ? t / 0.45 : 1 - (t - 0.45) / 0.55, e = 1 - (1 - k) * (1 - k);
     handPivot.rotation.set(-0.7 - e * 1.1, e * 0.5, 0.35 + e * 1.0); handPivot.position.set(-e * 0.5, e * 0.1, -e * 0.25);
@@ -174,7 +185,7 @@ G.hurtMob = (m, dmg, opts = {}) => {
 // host: a monster died; everyone gets coins and sees it fall
 G.killMob = (m, opts = {}) => {
   if (m.dead) return; m.dead = true;
-  const ev = { e: "kill", id: m.id, x: +m.x.toFixed(2), y: +m.y.toFixed(2), z: +m.z.toFixed(2), c: Math.round(m.coins), b: m.boss ? 1 : 0, bx: opts.exploded ? 1 : 0 };
+  const ev = { e: "kill", id: m.id, x: +m.x.toFixed(2), y: +m.y.toFixed(2), z: +m.z.toFixed(2), c: Math.round(m.coins * (G.blood && !m.boss ? 2 : 1)), b: m.boss ? 1 : 0, bx: opts.exploded ? 1 : 0 };
   if (m.tomb) {
     const kids = splitSlime(G, m); m.tomb.alive += kids.length - 1;
     if (m.tomb.alive <= 0) { const ch = world.addChest(m.tomb.x + 2, m.tomb.z + 2, "reward"); broadcast({ t: "ev", e: "add", chests: [chestSpec(ch)], tombs: [] }); bannerAll(`${TOMB_TYPES[m.tomb.type].name} er besejret!`, "En gylden kiste er dukket op ved graven."); }
@@ -236,8 +247,76 @@ function hitMob(id, dmg, opts = {}) {
 // ---------------------------------------------------------------- your sword swing
 const fwd = new THREE.Vector3();
 function attack() {
-  if (P.attackCd > 0 || P.dead || !G.started || anyModal()) return;
+  if (P.attackCd > 0 || P.dead || !G.started || anyModal() || P.spin > 0 || P.dash > 0) return;
+  if (P.slot === "bow" && P.bow) { P.attackCd = bowTime(); P.swings++; shootArrow(0); sfx.shoot(); return; }
   P.attackCd = S.attackTime; P.swingT = 0; P.swingHit = false; P.swings++; sfx.swing();
+}
+// ---------------------------------------------------------------- crossbow arrows (your own; they hit monsters and stick in trees)
+const bowTime = () => P.bow.time / (1 + 0.1 * (P.n.atkspd || 0));
+const bowDamage = () => P.bow.dmg * (1 + 0.1 * (P.n.dmg || 0) + 0.25 * (P.n.giant || 0));
+const myArrows = [], arrowG = new THREE.BoxGeometry(0.05, 0.05, 0.9), arrowM = new THREE.MeshBasicMaterial({ color: 0x5a3a1a }), arrowGlowM = new THREE.MeshBasicMaterial({ color: 0x9fe9ff });
+const look3 = new THREE.Vector3();
+function shootArrow(spread) {
+  const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch + (Math.random() - 0.5) * spread, P.yaw + (Math.random() - 0.5) * spread * 2, 0, "YXZ"));
+  const mesh = new THREE.Mesh(arrowG, P.bow.glow ? arrowGlowM : arrowM); scene.add(mesh);
+  const pos = new THREE.Vector3(P.pos.x, P.pos.y + 1.55, P.pos.z).addScaledVector(dir, 0.6);
+  myArrows.push({ pos, vel: dir.multiplyScalar(P.bow.speed), mesh, life: 3, stuck: false, hit: new Set() });
+}
+function updateArrows(dt) {
+  for (let i = myArrows.length - 1; i >= 0; i--) {
+    const a = myArrows[i]; a.life -= dt;
+    if (a.life <= 0) { scene.remove(a.mesh); myArrows.splice(i, 1); continue; }
+    if (a.stuck) continue;
+    a.vel.y -= 6 * dt;
+    const steps = Math.max(1, Math.ceil((a.vel.length() * dt) / 0.3));
+    for (let k = 0; k < steps && !a.stuck; k++) {
+      a.pos.addScaledVector(a.vel, dt / steps);
+      if (a.pos.y < world.height(a.pos.x, a.pos.z) || world.solidAt(a.pos.x, a.pos.y, a.pos.z)) { a.stuck = true; a.life = 6; sfx.thunk([a.pos.x, a.pos.z]); break; }
+      for (const m of G.mobs) {
+        if (m.dying || m.dead || a.hit.has(m.id)) continue;
+        if (Math.hypot(m.x - a.pos.x, m.z - a.pos.z) < m.r + 0.35 && a.pos.y > m.y - 0.2 && a.pos.y < m.y + m.h + 0.3) {
+          a.hit.add(m.id); const crit = Math.random() < S.crit, dmg = bowDamage() * (crit ? 2 : 1);
+          hitMob(m.id, dmg, { crit }); sfx.hit([m.x, m.z], crit); if (S.lifesteal) P.hp = Math.min(S.maxHp, P.hp + dmg * S.lifesteal);
+          G.burst(a.pos.x, a.pos.y, a.pos.z, crit ? 0xffd23a : 0xff5544, 5, 3); a.life = 0; break;
+        }
+      }
+    }
+    a.mesh.position.copy(a.pos); a.mesh.lookAt(look3.copy(a.pos).add(a.vel));
+  }
+}
+// ---------------------------------------------------------------- special attacks (right click): sword lunge, axe spin, crossbow volley
+const SPECIAL_CD = 6;
+function specialName() { return P.slot === "bow" ? "Pileregn" : P.weapon.axe ? "Snurretur" : "Fremstød"; }
+function special() {
+  if (P.specialCd > 0 || P.dead || anyModal()) return;
+  if (P.slot === "bow" && P.bow) { for (let k = 0; k < 6; k++) shootArrow(0.12); sfx.shoot(); P.specialCd = SPECIAL_CD; return; }
+  sfx.special(); P.specialCd = SPECIAL_CD + (P.weapon.axe ? 1 : 0); P.swings++;
+  if (P.weapon.axe) { P.spin = 1.0; P.spinTick = 0; }
+  else { P.dash = 0.28; P.dashHit.clear(); }
+}
+function updateSpecial(dt) {
+  P.specialCd -= dt;
+  if (P.spin > 0) {
+    P.spin -= dt; P.spinTick -= dt;
+    if (P.spinTick <= 0) {
+      P.spinTick = 0.2; sfx.swing();
+      for (const m of G.mobs) if (!m.dying && !m.dead && Math.hypot(m.x - P.pos.x, m.z - P.pos.z) < S.range + 0.6 + m.r) { const crit = Math.random() < S.crit; hitMob(m.id, S.damage * 0.6 * (crit ? 2 : 1), { crit }); }
+      G.burst(P.pos.x, P.pos.y + 1, P.pos.z, 0xdddddd, 6, 6);
+    }
+  }
+  if (P.dash > 0) {
+    P.dash -= dt; const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
+    P.vel.x = fx * 24; P.vel.z = fz * 24; P.iframe = Math.max(P.iframe, 0.1);
+    for (const m of G.mobs) if (!m.dying && !m.dead && !P.dashHit.has(m.id) && Math.hypot(m.x - P.pos.x, m.z - P.pos.z) < 2 + m.r) { P.dashHit.add(m.id); const crit = Math.random() < S.crit; hitMob(m.id, S.damage * 1.6 * (crit ? 2 : 1), { crit, kx: fx * 6, kz: fz * 6 }); sfx.hit([m.x, m.z], crit); }
+  }
+}
+// ---------------------------------------------------------------- dodge roll: Ctrl, or tap a direction twice
+function tryRoll(dirKey) {
+  if (P.roll > 0 || P.dead || anyModal() || P.stamina < 25 || !P.onGround) return;
+  const f = dirKey ? (dirKey === "w" ? 1 : dirKey === "s" ? -1 : 0) : (keys.w ? 1 : 0) - (keys.s ? 1 : 0), s = dirKey ? (dirKey === "d" ? 1 : dirKey === "a" ? -1 : 0) : (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+  P.rollDir.set(s, 0, -f); if (P.rollDir.lengthSq() === 0) P.rollDir.set(0, 0, 1);
+  P.rollDir.normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, P.yaw);
+  P.roll = 0.35; P.stamina -= 25; P.staminaT = 0.9; P.iframe = Math.max(P.iframe, 0.4); sfx.roll();
 }
 function swingHits() {
   P.swingHit = true;
@@ -429,7 +508,7 @@ const bossName = (kind) => (G.theme.bosses[kind] && G.theme.bosses[kind].name) |
 function updateSpawning(dt) {
   spawnT -= dt; if (spawnT > 0) return; spawnT = G.night ? 0.7 : 1.2;
   const alive = G.targets().filter((t) => t.alive); if (!alive.length) return;
-  const cap = Math.min(55, (G.night ? 14 + G.day * 4 : 8 + G.day * 2) * (0.6 + 0.4 * alive.length)), normal = G.mobs.filter((m) => !m.boss && !m.elite && !m.dying).length;
+  const cap = Math.min(G.blood ? 90 : 55, (G.night ? 14 + G.day * 4 : 8 + G.day * 2) * (0.6 + 0.4 * alive.length) * (G.blood ? 2 : 1)), normal = G.mobs.filter((m) => !m.boss && !m.elite && !m.dying).length;
   if (normal >= cap) return;
   const who = alive[Math.floor(Math.random() * alive.length)].pos;
   for (let t = 0; t < 12; t++) {
@@ -446,10 +525,13 @@ function hostNight() {
     for (let t = 0; t < 40; t++) { const a = Math.random() * 6.28, d = 28 + Math.random() * 10, x = who.x + Math.cos(a) * d, z = who.z + Math.sin(a) * d; if (world.onLand(x, z, 0.8, 28) && Math.hypot(x, z) < ISLAND_R - 5) { spawnBoss(G, kind, level, x, z); break; } }
     boss = { kind, level };
   }
-  const ev = { e: "night", boss }; broadcast({ t: "ev", ...ev }); onNight(ev);
+  const blood = G.day >= 2 && Math.random() < 0.25;
+  const ev = { e: "night", boss, blood }; broadcast({ t: "ev", ...ev }); onNight(ev);
 }
 function onNight(ev) {
-  G.night = true; sfx.bell(); toast("Natten falder på. Monstrene bliver flere og stærkere.", "bad");
+  G.night = true; G.blood = !!ev.blood; sfx.bell();
+  if (G.blood) { sfx.bloodmoon(); if (!ev.boss) banner("Blodmåne!", "I nat kommer der dobbelt så mange monstre, men de giver også dobbelt så mange mønter."); else toast("Blodmåne! Dobbelt så mange monstre og dobbelt så mange mønter i nat.", "bad"); }
+  else toast("Natten falder på. Monstrene bliver flere og stærkere.", "bad");
   if (ev.boss) { const def = BOSSES[ev.boss.kind]; banner(`${bossName(ev.boss.kind)}${ev.boss.level > 1 ? ` (niveau ${ev.boss.level})` : ""} er kommet!`, def.title); }
 }
 function hostDay() {
@@ -459,12 +541,13 @@ function hostDay() {
   const ev = { e: "day", day: G.day }; broadcast({ t: "ev", ...ev }); onDay(ev);
 }
 function onDay(ev) {
-  G.day = ev.day; G.night = false; sfx.dawn();
+  G.day = ev.day; G.night = false; G.blood = false; sfx.dawn();
   banner(`Dag ${G.day}`, G.day === 3 ? "I nat kommer den første boss." : G.day > 3 ? "Der kommer en ny boss i nat." : "Nye kister og gravsten er dukket op.");
   world.spawnApples(Math.round(90 * G.diff.apples));
   if (P.dead && online()) revive();
 }
 const skyDay = new THREE.Color(0x9fd0f0), skyDusk = new THREE.Color(0xf0a070), skyNight = new THREE.Color(0x0e1630), skyC = new THREE.Color();
+const bloodSky = new THREE.Color(0x5a0a0a);
 function setTheme(i) { G.worldIdx = i; G.theme = WORLDS[i] || WORLDS[0]; skyDay.setHex(G.theme.sky.day); skyDusk.setHex(G.theme.sky.dusk); skyNight.setHex(G.theme.sky.night); }
 function updateDayNight(dt) {
   if (G.isHost) {
@@ -480,7 +563,7 @@ function updateDayNight(dt) {
     sun.color.setHex(p > 0.85 || p < 0.08 ? 0xffc08a : 0xfff2d8);
   } else {
     const p = (G.tod - DAY_LEN) / NIGHT_LEN; sun.position.set(P.pos.x - 60, P.pos.y + 90, P.pos.z - 40); sun.color.setHex(0x8aa0ff);
-    light = 0.35; const k = Math.min(1, p * 6, (1 - p) * 6); sky = skyC.copy(p < 0.5 ? skyDusk : skyDay).lerp(skyNight, k);
+    light = 0.35; const k = Math.min(1, p * 6, (1 - p) * 6); sky = skyC.copy(p < 0.5 ? skyDusk : skyDay).lerp(skyNight, k); if (G.blood) { sky.lerp(bloodSky, k * 0.6); sun.color.setHex(0xff5040); }
   }
   sun.intensity = light; sun.target.position.copy(P.pos); hemi.intensity = 0.25 + light * 0.32;
   scene.background = sky; scene.fog.color.copy(sky);
@@ -511,7 +594,7 @@ function applyRemoteState(id, s) {
   r.aid = s.a; r.tpos.set(s.x, s.y, s.z); r.tyaw = s.yaw; r.hp = s.hp; r.max = s.max; r.at = performance.now();
   // a shield on the arm once they have bought armour
   const shield = r.mesh.userData.model?.getObjectByName("Round_Shield"); if (shield) shield.visible = !!s.a && s.a !== "none";
-  if (s.w && s.w !== r.wid) { r.wid = s.w; const w = WEAPONS.find((x) => x.id === s.w); if (w) holdWeapon(r.mesh, w); }
+  if (s.w && s.w !== r.wid) { r.wid = s.w; const w = WEAPONS.find((x) => x.id === s.w) || BOWS.find((x) => x.id === s.w); if (w) holdWeapon(r.mesh, w); }
   if (r.first) { r.pos.copy(r.tpos); r.yaw = s.yaw; r.first = false; }
   const a = r.mesh.userData.anim;
   if (s.dead && !r.dead) a?.once("death", { hold: true });
@@ -538,7 +621,7 @@ function broadcast(msg, except) { if (G.mode !== "host") return; for (const [id,
 function sendTo(id, msg) { const c = conns[id]; if (c && c.open) c.send(msg); }
 function sendHost(msg) { if (hostConn && hostConn.open) hostConn.send(msg); }
 function bannerAll(title, sub) { banner(title, sub); broadcast({ t: "ev", e: "banner", title, sub }); }
-function myState() { return { n: P.name, x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), yaw: +P.yaw.toFixed(2), hp: Math.round(P.hp), max: Math.round(S.maxHp), dead: P.dead ? 1 : 0, sw: P.swings, w: P.weapon.id, a: P.armor.id }; }
+function myState() { return { n: P.name, x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), yaw: +P.yaw.toFixed(2), hp: Math.round(P.hp), max: Math.round(S.maxHp), dead: P.dead ? 1 : 0, sw: P.swings, w: P.slot === "bow" && P.bow ? P.bow.id : P.weapon.id, a: P.armor.id }; }
 function startHosting() {
   G.code = makeCode(); peer = new Peer(PREFIX + G.code);
   peer.on("open", () => { G.mode = "host"; toast(`Spillet er åbent for venner. Koden er ${G.code}`, "good"); renderCode(); });
@@ -646,9 +729,15 @@ addEventListener("keydown", (e) => {
   if (k === "m") { const on = toggleMusic(); toast(on ? "Musik til" : "Musik fra"); }
   if (k === "q") drinkPotion();
   if (k === " ") jump();
+  if (k === "control") tryRoll();
+  if (k === "1" && P.slot !== "melee") { P.slot = "melee"; buildWeapon(); }
+  if (k === "2") { if (!P.bow) toast("Du har ingen armbrøst endnu. Køb en hos smeden.", "bad"); else if (P.slot !== "bow") { P.slot = "bow"; buildWeapon(); } }
+  if ("wasd".includes(k) && k.length === 1) { const now = performance.now(); if (now - (P.lastTap[k] || 0) < 260) tryRoll(k); P.lastTap[k] = now; }
 });
+addEventListener("contextmenu", (e) => e.preventDefault());
+addEventListener("wheel", (e) => { if (!locked || !P.bow) return; P.slot = P.slot === "bow" ? "melee" : "bow"; buildWeapon(); });
 addEventListener("keyup", (e) => { const k = e.key.toLowerCase(); keys[k] = false; if (k === "tab" && tabOpen) { tabOpen = false; if (pausedFrom !== "panel") closePowers(); } });
-addEventListener("mousedown", (e) => { if (e.button === 0) { keys.mouse = true; if (locked) attack(); } });
+addEventListener("mousedown", (e) => { if (e.button === 0) { keys.mouse = true; if (locked) attack(); } if (e.button === 2 && locked) special(); });
 addEventListener("mouseup", (e) => { if (e.button === 0) keys.mouse = false; });
 addEventListener("mousemove", (e) => { if (!locked) return; const s = 0.0022 * settings.sens; P.yaw -= e.movementX * s; P.pitch = clamp(P.pitch - e.movementY * s, -1.45, 1.45); });
 document.addEventListener("pointerlockchange", () => {
@@ -707,7 +796,8 @@ function updatePlayer(dt) {
   if (sprint) { P.stamina -= 28 * dt; P.staminaT = 0.9; } else { P.staminaT -= dt; if (P.staminaT <= 0) P.stamina = Math.min(S.stamina, P.stamina + 30 * dt); }
   const water = world.height(P.pos.x, P.pos.z) < -0.3;
   const speed = S.speed * (sprint ? 1.6 : 1) * (water ? 0.55 : 1), acc = P.onGround ? 14 : 4;
-  P.vel.x += (mv.x * speed - P.vel.x) * Math.min(1, acc * dt); P.vel.z += (mv.z * speed - P.vel.z) * Math.min(1, acc * dt);
+  if (P.roll > 0) { P.roll -= dt; P.vel.x = P.rollDir.x * 15; P.vel.z = P.rollDir.z * 15; }
+  else if (P.dash <= 0) { P.vel.x += (mv.x * speed - P.vel.x) * Math.min(1, acc * dt); P.vel.z += (mv.z * speed - P.vel.z) * Math.min(1, acc * dt); }
   const nx = P.pos.x + P.vel.x * dt, nz = P.pos.z + P.vel.z * dt;
   if (world.height(nx, nz) > -2.2 && Math.hypot(nx, nz) < ISLAND_R + 12) { P.pos.x = nx; P.pos.z = nz; }
   const c = world.collide({ x: P.pos.x, z: P.pos.z }, 0.4); P.pos.x = c.x; P.pos.z = c.z;
@@ -723,7 +813,8 @@ function updatePlayer(dt) {
   shakeA = Math.max(0, shakeA - dt * 1.8);
   const eye = P.dead ? 0.5 : 1.65;
   camera.position.set(P.pos.x + (Math.random() - 0.5) * shakeA * 0.4, P.pos.y + eye + (mv.lengthSq() && P.onGround ? Math.sin(G.time * 11) * 0.04 : 0), P.pos.z + (Math.random() - 0.5) * shakeA * 0.4);
-  camera.rotation.set(P.pitch, P.yaw, P.dead ? 0.4 : 0);
+  camera.rotation.set(P.pitch, P.yaw, P.dead ? 0.4 : P.roll > 0 ? Math.sin((P.roll / 0.35) * Math.PI) * 0.25 : 0);
+  if (P.roll > 0) camera.position.y -= Math.sin((P.roll / 0.35) * Math.PI) * 0.6;
   animateHand(mv.lengthSq() > 0);
 }
 
@@ -754,6 +845,12 @@ function renderShop() {
     if (P.armor.id === a.id) list.appendChild(shopRow(a.name, desc, "Har den på", { disabled: true }));
     else if (P.ownedArmor[a.id]) list.appendChild(shopRow(a.name, desc, "Tag på", { onclick: () => { P.armor = a; restat(); renderShop(); } }));
     else list.appendChild(shopRow(a.name, desc, `Køb (${a.price})`, { primary: true, disabled: P.coins < a.price, onclick: () => { if (P.coins < a.price) return; P.coins -= a.price; P.ownedArmor[a.id] = true; P.armor = a; restat(); sfx.buy(); renderShop(); } }));
+  }
+  head("Armbrøster (skift med 1 og 2)");
+  for (const b of BOWS) {
+    const desc = `${b.desc} Skade ${b.dmg}, ${(1 / b.time).toFixed(1)} skud i sek.`;
+    if (P.ownedBows[b.id]) list.appendChild(shopRow(b.name, desc, P.bow && P.bow.id === b.id ? "I brug" : "Brug", { disabled: P.bow && P.bow.id === b.id, onclick: () => { P.bow = b; P.slot = "bow"; buildWeapon(); renderShop(); } }));
+    else list.appendChild(shopRow(b.name, desc, `Køb (${b.price})`, { primary: true, disabled: P.coins < b.price, onclick: () => { if (P.coins < b.price) return; P.coins -= b.price; P.ownedBows[b.id] = true; P.bow = b; P.slot = "bow"; buildWeapon(); sfx.buy(); renderShop(); } }));
   }
   head("Eliksir");
   list.appendChild(shopRow(`${POTION.name} (du har ${P.potions})`, POTION.desc + " Drik den med Q.", `Køb (${POTION.price})`, { primary: true, disabled: P.coins < POTION.price, onclick: () => { if (P.coins < POTION.price) return; P.coins -= POTION.price; P.potions++; sfx.buy(); renderShop(); } }));
@@ -800,7 +897,7 @@ let codeT = 0;
 function updateHUD(dt) {
   $("hp-fill").style.width = (clamp(P.hp / S.maxHp, 0, 1) * 100) + "%"; txt("hp-text", `${Math.ceil(Math.max(0, P.hp))} / ${Math.round(S.maxHp)}`);
   $("st-fill").style.width = (clamp(P.stamina / S.stamina, 0, 1) * 100) + "%";
-  txt("coins", `${P.coins} mønter`); txt("potions", P.potions ? `${P.potions} eliksir (Q)` : "");
+  txt("coins", `${P.coins} mønter`); txt("slot", `${P.slot === "bow" && P.bow ? P.bow.name : P.weapon.name}${P.bow ? " (1/2 skifter)" : ""} · Højreklik: ${specialName()} ${P.specialCd > 0 ? `(${Math.ceil(P.specialCd)} s)` : "klar"}`); txt("potions", P.potions ? `${P.potions} eliksir (Q)` : "");
   txt("day", `Dag ${G.day}`); txt("goal", G.hearts.lit ? `Mål: besejr ${bossName("warden")}` : `Mål: bosshjerter ${G.hearts.got.length}/3, så fyrtårnet`); txt("clock", G.night ? `Morgen om ${fmt(CYCLE - G.tod)}` : `Nat om ${fmt(DAY_LEN - G.tod)}`);
   $("clock").className = G.night ? "night" : "";
   const it = nearestInteract();
@@ -937,7 +1034,7 @@ function frame(now) {
   const dt = G.paused ? 0 : realDt;
   if (!G.paused) {
     G.time += dt;
-    updatePlayer(dt); updateDayNight(dt);
+    updateSpecial(dt); updatePlayer(dt); updateArrows(dt); updateDayNight(dt);
     if (G.isHost) { updateSpawning(dt); updateMobs(G, dt); } else updatePuppets(G, dt);
     updateHazards(G, dt); updateCoins(dt); updateApples(); if (online()) updateRevive(dt); updateChests(dt); updateRemotes(dt);
     for (let i = bolts.length - 1; i >= 0; i--) { bolts[i].t -= dt; if (bolts[i].t <= 0) { scene.remove(bolts[i].line); bolts.splice(i, 1); } }
@@ -951,4 +1048,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-if (location.hash === "#debug") window.__slash = { G, P, keys, WEAPONS, ARMORS, buildWeapon, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };
+if (location.hash === "#debug") window.__slash = { G, P, keys, WEAPONS, ARMORS, BOWS, buildWeapon, special, tryRoll, hostNight, myArrows, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };
