@@ -326,6 +326,12 @@ function bossPose(m, u) {
   }
   if (u.breath) u.breath.visible = s === "breath1";
 }
+// reacting to blows: a hit knocks the body back for a moment; an enraged boss pulses red
+function reactPose(G, m, dt) {
+  if (m.stagger > 0) { m.stagger -= dt; const k = Math.sin(Math.min(1, m.stagger / 0.3) * Math.PI) * (m.boss ? 0.05 : 0.35); m.mesh.rotation.x = -k; }
+  else if (!m.dying) m.mesh.rotation.x = 0;
+  if (m.enraged && m.flash <= 0) for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setRGB(0.35 + Math.sin(G.time * 8) * 0.2, 0.02, 0);
+}
 // a red patch on the ground in front of a monster that is about to hit, and a red glow, so you can see the blow coming
 const telG = new THREE.CircleGeometry(1, 20, Math.PI / 2 - 0.75, 1.5); telG.rotateX(-Math.PI / 2);
 const telM = new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide });
@@ -340,6 +346,7 @@ function telegraph(G, m) {
 function finishMesh(G, m, moving, dt) {
   m.mesh.position.set(m.x, m.y + (m.hop || 0), m.z); m.mesh.rotation.y = m.yaw;
   animate(m, moving, dt);
+  reactPose(G, m, dt);
   if (m.flash > 0) { m.flash -= dt; for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(m.flash > 0 ? 0x993322 : (m.state === "fuse" && Math.sin(G.time * 30) > 0 ? 0x992200 : 0x000000)); }
   else if (m.state === "fuse") for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(Math.sin(G.time * 30) > 0 ? 0xaa2200 : 0);
   if (m.bar) { m.bar.visible = m.hp < m.maxHp && !m.dying; if (m.bar.visible) { m.bar.quaternion.copy(G.camera.quaternion); m.barFg.scale.x = Math.max(0.001, m.hp / m.maxHp); m.barFg.position.x = -(1 - m.barFg.scale.x) / 2; } }
@@ -360,12 +367,15 @@ function pickTarget(G, m) {
 export function updateMobs(G, dt) {
   for (let i = G.mobs.length - 1; i >= 0; i--) {
     const m = G.mobs[i];
-    if (m.dying) { m.dying -= dt; animate(m, false, dt); if (m.dying <= 0) { G.scene.remove(m.mesh); G.mobs.splice(i, 1); } continue; }
+    if (m.dying) { m.dying -= dt; dyingStep(G, m, dt); if (m.dying <= 0) { G.scene.remove(m.mesh); G.mobs.splice(i, 1); } continue; }
     if (m.burnT > 0) { m.burnT -= dt; G.hurtMob(m, m.burnDps * dt, { dot: true }); if (m.dead) continue; }
     m.atkT -= dt;
     const tgt = pickTarget(G, m); m.target = tgt;
     let moving = false;
-    if (m.boss) { if (tgt) moving = bossThink(G, m, dt, tgt); }
+    if (m.boss) {
+      if (!m.enraged && m.hp < m.maxHp * 0.5) { m.enraged = true; m.speed *= 1.3; if (G.onEnrage) G.onEnrage(m); }
+      if (tgt) moving = bossThink(G, m, dt, tgt);
+    }
     else if (m.state === "windup") {
       m.st -= dt; face(m, tgt ? tgt.pos.x : m.x, tgt ? tgt.pos.z : m.z, dt, 4);
       if (m.st <= 0) {
@@ -406,7 +416,7 @@ export function updateMobs(G, dt) {
           }
         }
         if (m.state !== "windup") {
-          if (dist > m.def.reach + m.r * 0.5) { moveToward(G, m, tgt.pos.x, tgt.pos.z, m.speed * (G.night ? 1.1 : 1), dt); moving = true; }
+          if (dist > m.def.reach + m.r * 0.5) { moveToward(G, m, tgt.pos.x, tgt.pos.z, m.speed * (G.night ? 1.1 : 1) * (m.stagger > 0 ? 0.25 : 1), dt); moving = true; }
           else if (m.atkT <= 0) { m.state = "windup"; m.st = m.def.wind; startAct(m, "attack"); }
         }
       }
@@ -445,10 +455,22 @@ export function splitSlime(G, m) {
   return kids;
 }
 // a model monster falls over before it disappears
-export function dieAnim(G, m) {
-  const a = m.mesh.userData.anim;
-  if (a && !m.boss) { a.once("death", { hold: true }); m.dying = 1.6; if (m.bar) m.bar.visible = false; return true; }
-  G.scene.remove(m.mesh); return false;
+export function dieAnim(G, m, from) {
+  const a = m.mesh.userData.anim; if (m.bar) m.bar.visible = false; if (m.tel) m.tel.visible = false;
+  // thrown away from whoever struck the last blow
+  let dx = m.x - (from ? from.x : m.x + 0.01), dz = m.z - (from ? from.z : m.z); const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+  if (m.boss) { m.dying = 2.6; m.sink = true; return true; }
+  if (a) { a.once("death", { hold: true }); m.dying = 1.6; m.fling = { vx: dx * 3, vz: dz * 3, vy: 1.5, spin: 0 }; return true; }
+  m.dying = 1.0; m.fling = { vx: dx * 7, vz: dz * 7, vy: 5, spin: (Math.random() < 0.5 ? -1 : 1) * 7 }; return true;
+}
+function dyingStep(G, m, dt) {
+  animate(m, false, dt);
+  if (m.sink) { m.mesh.position.y -= dt * 2.2; m.mesh.rotation.z = Math.sin(G.time * 20) * 0.05; if (Math.random() < dt * 20) G.burst(m.x + (Math.random() - 0.5) * m.r * 2, m.y + 0.3, m.z + (Math.random() - 0.5) * m.r * 2, 0x8d7a5a, 2, 4); return; }
+  const f = m.fling; if (!f) return;
+  m.x += f.vx * dt; m.z += f.vz * dt; f.vx *= Math.exp(-dt * 2); f.vz *= Math.exp(-dt * 2);
+  f.vy -= 20 * dt; m.y += f.vy * dt; const g = G.world.height(m.x, m.z); if (m.y < g) { m.y = g; f.vy = 0; f.spin *= 0.5; }
+  m.mesh.position.set(m.x, m.y, m.z); m.mesh.rotation.x += f.spin * dt;
+  if (m.dying < 0.3) m.mesh.scale.multiplyScalar(Math.max(0.01, 1 - dt * 6));
 }
 
 // ---------------------------------------------------------------- boss brains: each picks an attack, winds up, does it, recovers
@@ -462,12 +484,13 @@ function bossThink(G, b, dt, tgt) {
     if (b.atkT <= 0 && b.type === "warden") {
       // the last boss knows every trick: shockwaves, boulders, a ring of orbs, a leap of fire, and guardians from the sea
       const opts = dist < b.def.reach + 1 ? ["punch", "slam", "burst"] : dist < 14 ? ["slam", "leap", "burst", "boulders"] : ["boulders", "leap", "burst"];
-      if (b.summonT <= 0) opts.push("summon");
-      b.state = opts[Math.floor(Math.random() * opts.length)]; b.st = { punch: 0.6, slam: 1.0, boulders: 0.8, leap: 0.6, burst: 0.8, summon: 1.0 }[b.state]; b.sub = 0;
+      if (b.summonT <= 0) opts.push("summon"); if (b.enraged) opts.push("quake", "meteor");
+      b.state = opts[Math.floor(Math.random() * opts.length)]; b.st = { punch: 0.6, slam: 1.0, boulders: 0.8, leap: 0.6, burst: 0.8, summon: 1.0, quake: 1.0, meteor: 0.9 }[b.state]; b.sub = 0;
     } else if (b.atkT <= 0) {
       const opts = b.type === "colossus" ? (dist < b.def.reach + 1 ? ["punch", "slam"] : dist < 22 ? ["slam", "boulders"] : ["boulders"]) : (dist < b.def.reach + 1 ? ["swipe", "breath"] : dist < 12 ? ["breath", "leap"] : ["leap"]);
+      if (b.enraged) opts.push(b.type === "colossus" ? "quake" : "meteor");
       b.state = opts[Math.floor(Math.random() * opts.length)];
-      b.st = { punch: 0.6, slam: 1.1, boulders: 0.8, swipe: 0.55, breath: 0.7, leap: 0.6 }[b.state]; b.sub = 0;
+      b.st = { punch: 0.6, slam: 1.1, boulders: 0.8, swipe: 0.55, breath: 0.7, leap: 0.6, quake: 1.0, meteor: 0.9 }[b.state]; b.sub = 0;
     }
   } else if (b.state === "punch" || b.state === "swipe") {
     face(b, P.x, P.z, dt, 2.5);
@@ -508,6 +531,18 @@ function bossThink(G, b, dt, tgt) {
       const k = 1 - Math.max(0, b.st); b.x = b.fx + (b.tx - b.fx) * k; b.z = b.fz + (b.tz - b.fz) * k; b.hop = Math.sin(k * Math.PI) * 10;
       if (b.st <= 0) { b.hop = 0; b.state = "recover"; b.st = 1.0; }
     }
+  } else if (b.state === "quake") {
+    // three shockwaves one after another, each with its own gaps
+    if (b.st <= 0) {
+      for (let k = 0; k < 3; k++) setTimeout(() => { if (b.dead) return; const o = Math.random() * 6.28; hz(G, { kind: "ring", x: b.x, z: b.z, y: b.y, dmg: b.dmg * 0.8, speed: 9, max: 28, gaps: [0, 1, 2].map((i) => +(o + (i / 3) * Math.PI * 2).toFixed(2)) }); sfx.slam([b.x, b.z]); G.shake(0.4); }, k * 700);
+      b.state = "recover"; b.st = 2.4;
+    }
+  } else if (b.state === "meteor") {
+    // burning rocks rain down around the target
+    if (b.st <= 0) {
+      for (let k = 0; k < 7; k++) { const a = Math.random() * 6.28, r = k === 0 ? 0 : 3 + Math.random() * 9; hz(G, { kind: "marker", x: P.x + Math.cos(a) * r, z: P.z + Math.sin(a) * r, radius: 2.8, delay: 1.2 + k * 0.18, dmg: b.dmg * 0.8, from: [b.x + (Math.random() - 0.5) * 30, b.y + 40, b.z + (Math.random() - 0.5) * 30], name: "En meteor", pool: { radius: 2.2, life: 3, dps: b.dmg * 0.3 } }); }
+      b.state = "recover"; b.st = 1.6;
+    }
   } else if (b.state === "burst") {
     if (b.st <= 0) { const n = 20; for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; hz(G, { kind: "orb", p: [b.x, b.y + 3, b.z], v: [Math.cos(a) * 10, 0, Math.sin(a) * 10], dmg: b.dmg * 0.7, homing: 0, life: 4, name: "En havkugle" }); } sfx.orb([b.x, b.z]); b.state = "recover"; b.st = 0.8; }
   } else if (b.state === "summon") {
@@ -525,13 +560,14 @@ function witchThink(G, b, dt, tgt, dist) {
     else if (dist > 16) { moveToward(G, b, P.x, P.z, b.speed, dt); moving = true; }
     else { const a = Math.atan2(b.z - P.z, b.x - P.x) + dt * 0.4; moveToward(G, b, P.x + Math.cos(a) * dist, P.z + Math.sin(a) * dist, b.speed, dt); moving = true; }
     if (b.atkT <= 0) {
-      const opts = ["orbs", "orbs", "burst", "teleport"]; if (b.summonT <= 0) opts.push("summon");
-      b.state = opts[Math.floor(Math.random() * opts.length)]; b.st = { orbs: 0.5, burst: 0.8, teleport: 0.5, summon: 1.0 }[b.state];
+      const opts = ["orbs", "orbs", "burst", "teleport"]; if (b.summonT <= 0) opts.push("summon"); if (b.enraged) opts.push("rain", "rain");
+      b.state = opts[Math.floor(Math.random() * opts.length)]; b.st = { orbs: 0.5, burst: 0.8, teleport: 0.5, summon: 1.0, rain: 0.9 }[b.state];
     }
   } else if (b.st <= 0) {
     const from = [b.x, b.y + 4.2, b.z];
     if (b.state === "orbs") { const n = 2 + b.level; for (let k = 0; k < n; k++) { const a = b.yaw + (k - (n - 1) / 2) * 0.4; hz(G, { kind: "orb", p: from, v: [-Math.sin(a) * 7, 1.5, -Math.cos(a) * 7], dmg: b.dmg, homing: 1.4 + 0.2 * b.level, life: 6, target: tgt.id }); } sfx.orb([b.x, b.z]); }
     if (b.state === "burst") { const n = 12 + 4 * b.level; for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; hz(G, { kind: "orb", p: [b.x, b.y + 2.2, b.z], v: [Math.cos(a) * 9, 0, Math.sin(a) * 9], dmg: b.dmg * 0.8, homing: 0, life: 4 }); } sfx.orb([b.x, b.z]); }
+    if (b.state === "rain") { for (let k = 0; k < 9; k++) { const a = Math.random() * 6.28, r = Math.random() * 8; hz(G, { kind: "marker", x: P.x + Math.cos(a) * r, z: P.z + Math.sin(a) * r, radius: 2, delay: 0.9 + k * 0.12, dmg: b.dmg * 0.9, name: "Skyggeregnen" }); } sfx.orb([b.x, b.z]); }
     if (b.state === "teleport") { G.burst(b.x, b.y + 2, b.z, 0x8040c0, 20); for (let t = 0; t < 30; t++) { const a = Math.random() * 6.28, d = 11 + Math.random() * 5, x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d; if (G.world.height(x, z) > 0.5) { b.x = x; b.z = z; break; } } G.burst(b.x, b.y + 2, b.z, 0x8040c0, 20); sfx.zap([b.x, b.z]); }
     if (b.state === "summon") { b.summonT = 15; const n = 2 + b.level; for (let k = 0; k < n; k++) { const a = (k / n) * 6.28; const m = spawnMob(G, "skeleton", b.x + Math.cos(a) * 3, b.z + Math.sin(a) * 3, { aggro: true }); G.burst(m.x, m.y + 0.5, m.z, 0x8040c0, 10); } sfx.tomb([b.x, b.z]); }
     b.state = "chase"; b.atkT = Math.max(0.8, 2.4 - b.level * 0.25);
@@ -542,7 +578,7 @@ function witchThink(G, b, dt, tgt, dist) {
 // ---------------------------------------------------------------- snapshots for the other players, and their puppets
 const r2 = (v) => Math.round(v * 100) / 100;
 export function mobSnapshot(G) {
-  return G.mobs.filter((m) => !m.dying).map((m) => ({ i: m.id, t: m.type, x: r2(m.x), z: r2(m.z), y: r2(m.y + (m.hop || 0)), r: r2(m.yaw), h: Math.round(m.hp), m: Math.round(m.maxHp), s: m.state, a: m.act, an: m.actName, z2: m.size, l: m.level || 0, e: m.elite ? 1 : 0, mv: m.moving ? 1 : 0 }));
+  return G.mobs.filter((m) => !m.dying).map((m) => ({ i: m.id, rg: m.enraged ? 1 : 0, t: m.type, x: r2(m.x), z: r2(m.z), y: r2(m.y + (m.hop || 0)), r: r2(m.yaw), h: Math.round(m.hp), m: Math.round(m.maxHp), s: m.state, a: m.act, an: m.actName, z2: m.size, l: m.level || 0, e: m.elite ? 1 : 0, mv: m.moving ? 1 : 0 }));
 }
 export function applyMobSnapshot(G, list) {
   const seen = new Set();
@@ -563,7 +599,8 @@ export function applyMobSnapshot(G, list) {
     }
     if (m.dying) continue;
     if (s.h < m.hp - 0.5) m.flash = 0.12;
-    m.tx = s.x; m.tz = s.z; m.ty = s.y; m.tyaw = s.r; m.hp = s.h; m.maxHp = s.m; m.state = s.s; m.moving = !!s.mv;
+    if (s.h < m.hp - 0.5) { m.stagger = 0.25; if (m.mesh.userData.anim && m.state !== "windup" && !m.boss) m.mesh.userData.anim.once("hit"); }
+    m.enraged = !!s.rg; m.tx = s.x; m.tz = s.z; m.ty = s.y; m.tyaw = s.r; m.hp = s.h; m.maxHp = s.m; m.state = s.s; m.moving = !!s.mv;
     if (s.a !== m.act) { m.act = s.a; playAct(m, s.an); }
   }
   for (let i = G.mobs.length - 1; i >= 0; i--) { const m = G.mobs[i]; if (!seen.has(m.id) && !m.dying) { G.scene.remove(m.mesh); G.mobs.splice(i, 1); } }
@@ -572,11 +609,11 @@ export function updatePuppets(G, dt) {
   const k = Math.min(1, dt * 10);
   for (let i = G.mobs.length - 1; i >= 0; i--) {
     const m = G.mobs[i];
-    if (m.dying) { m.dying -= dt; animate(m, false, dt); if (m.dying <= 0) { G.scene.remove(m.mesh); G.mobs.splice(i, 1); } continue; }
+    if (m.dying) { m.dying -= dt; dyingStep(G, m, dt); if (m.dying <= 0) { G.scene.remove(m.mesh); G.mobs.splice(i, 1); } continue; }
     if (m.tx === undefined) continue;
     m.x += (m.tx - m.x) * k; m.z += (m.tz - m.z) * k; m.y += (m.ty - m.y) * k; m.yaw += angDiff(m.tyaw, m.yaw) * k;
     m.mesh.position.set(m.x, m.y, m.z); m.mesh.rotation.y = m.yaw;
-    animate(m, m.moving, dt);
+    animate(m, m.moving, dt); reactPose(G, m, dt);
     if (m.flash > 0) { m.flash -= dt; for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(m.flash > 0 ? 0x993322 : 0); }
     if (m.bar) { m.bar.visible = m.hp < m.maxHp; if (m.bar.visible) { m.bar.quaternion.copy(G.camera.quaternion); m.barFg.scale.x = Math.max(0.001, m.hp / m.maxHp); m.barFg.position.x = -(1 - m.barFg.scale.x) / 2; } }
     const wasTel = m.tel && m.tel.visible; telegraph(G, m);

@@ -92,7 +92,9 @@ function updateParticles(dt) {
   parts.forEach((p, i) => { pS.setScalar(Math.min(1, p.life * 2)); pV.set(p.x, p.y, p.z); pM4.compose(pV, pQ, pS); pMesh.setMatrixAt(i, pM4); pMesh.setColorAt(i, pCol.setHex(p.color)); });
   pMesh.count = parts.length; pMesh.instanceMatrix.needsUpdate = true; if (pMesh.instanceColor) pMesh.instanceColor.needsUpdate = true;
 }
-let shakeA = 0;
+let shakeA = 0, hitStop = 0;
+// a split-second freeze when a hard blow lands, so it feels heavy
+G.hitStop = (s) => { hitStop = Math.max(hitStop, s); };
 G.shake = (a) => { shakeA = Math.max(shakeA, a); };
 
 // ---------------------------------------------------------------- the weapon in your hand
@@ -128,6 +130,31 @@ function buildWeapon() {
   }
 }
 buildWeapon();
+// ---------------------------------------------------------------- a glowing trail behind the blade while you swing
+const TRAIL = 14, trailPts = [], trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
+trailGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
+{ const idx = []; for (let i = 0; i < TRAIL - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } trailGeo.setIndex(idx); }
+const trail = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+trail.frustumCulled = false; trail.renderOrder = 6; camera.add(trail);
+const tipW = new THREE.Vector3(), baseW = new THREE.Vector3();
+function updateTrail() {
+  const swinging = P.slot === "melee" && (P.swingT >= 0 || P.spin > 0 || P.dash > 0) && !P.dead;
+  const w = handPivot.children[0];
+  if (swinging && w) {
+    const len = (P.weapon.len || 1) * 0.5 + 0.2;
+    tipW.set(0, len * 2, 0); baseW.set(0, len * 0.9, 0); w.localToWorld(tipW); w.localToWorld(baseW); camera.worldToLocal(tipW); camera.worldToLocal(baseW);
+    trailPts.unshift([tipW.clone(), baseW.clone()]); if (trailPts.length > TRAIL) trailPts.pop();
+  } else if (trailPts.length) trailPts.pop();
+  const pos = trailGeo.attributes.position.array, col = trailGeo.attributes.color.array, heavy = P.swingType === "heavy";
+  const c = heavy ? [1, 0.7, 0.3] : P.weapon.glow ? [0.6, 0.9, 1] : [0.85, 0.9, 1];
+  for (let i = 0; i < TRAIL; i++) {
+    const p = trailPts[Math.min(i, trailPts.length - 1)], f = trailPts.length ? (1 - i / TRAIL) * (heavy ? 0.9 : 0.55) : 0;
+    if (!p) { pos.fill(0); break; }
+    pos.set([p[0].x, p[0].y, p[0].z, p[1].x, p[1].y, p[1].z], i * 6); col.set([c[0] * f, c[1] * f, c[2] * f, 0, 0, 0], i * 6);
+  }
+  trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true; trail.visible = trailPts.length > 1;
+}
 function animateHand(moving) {
   const bob = moving && P.onGround ? Math.sin(G.time * 11) * 0.025 : 0;
   hand.position.set(0.42, -0.38 + bob, -0.7); hand.visible = !P.dead;
@@ -220,6 +247,12 @@ const tv = new THREE.Vector3();
 G.hurtMob = (m, dmg, opts = {}) => {
   if (m.dead || m.dying) return;
   m.hp -= dmg; m.aggro = true; if (opts.by) m.target = null;
+  if (!opts.dot && !m.boss) {
+    // the monster flinches; a heavy blow breaks its wind-up
+    m.stagger = opts.heavy ? 0.45 : 0.2;
+    const a = m.mesh.userData.anim; if (a && m.state !== "windup") a.once("hit");
+    if (opts.heavy && (m.state === "windup" || m.state === "aim") && !m.elite) { m.state = "chase"; m.atkT = m.def.cd * 0.6; }
+  }
   if (!opts.dot) { m.flash = 0.12; if (opts.mine) floatText(String(Math.round(dmg)), tv.set(m.x, m.y + m.h + 0.2, m.z), opts.crit ? "#ffd23a" : opts.color || "#fff", opts.crit); sfx.mobHurt([m.x, m.z]); }
   if (m.hp <= 0) G.killMob(m);
 };
@@ -233,7 +266,7 @@ G.killMob = (m, opts = {}) => {
   } else splitSlime(G, m);
   if (m.boss && m.def.final) {
     clearHazards(G); broadcast({ t: "ev", e: "clearhz" });
-    if (!dieAnim(G, m)) { const i = G.mobs.indexOf(m); if (i >= 0) G.mobs.splice(i, 1); }
+    dieAnim(G, m, nearestTo(m));
     broadcast({ t: "ev", ...ev }); onKill(ev);
     setTimeout(() => { broadcast({ t: "ev", e: "win" }); win(); }, 2500); return;
   }
@@ -244,11 +277,12 @@ G.killMob = (m, opts = {}) => {
     broadcast({ t: "ev", e: "add", chests: [chestSpec(a), chestSpec(b)], tombs: [] });
     bannerAll(`${m.def.name} er besejret!`, "To gyldne kister venter.");
   }
-  if (!dieAnim(G, m)) { const i = G.mobs.indexOf(m); if (i >= 0) G.mobs.splice(i, 1); }
+  dieAnim(G, m, nearestTo(m));
   broadcast({ t: "ev", ...ev }); onKill(ev);
 };
+function nearestTo(m) { let best = null, bd = 1e9; for (const t of G.targets()) { const d = Math.hypot(t.pos.x - m.x, t.pos.z - m.z); if (d < bd) { bd = d; best = t.pos; } } return best; }
 function onKill(ev) {
-  if (!G.isHost) { const m = G.mobs.find((x) => x.id === ev.id); if (m && !m.dying) { if (!dieAnim(G, m)) G.mobs.splice(G.mobs.indexOf(m), 1); } }
+  if (!G.isHost) { const m = G.mobs.find((x) => x.id === ev.id); if (m && !m.dying) dieAnim(G, m, nearestTo(m)); }
   dropCoins(ev.x, ev.y, ev.z, ev.c * S.coinMult); G.stats.kills++;
   G.burst(ev.x, ev.y + 0.8, ev.z, ev.b ? 0xffaa33 : 0xdddddd, ev.b ? 60 : 14, ev.b ? 10 : 5); sfx.mobDie([ev.x, ev.z]);
   if (ev.b) { G.stats.bosses++; sfx.victory(); clearHazards(G); }
@@ -280,7 +314,7 @@ function hurtFlash(a) { hurtA = Math.max(hurtA, a); }
 function hitMob(id, dmg, opts = {}) {
   const m = G.mobs.find((x) => x.id === id); if (!m) return;
   if (G.isHost) G.hurtMob(m, dmg, { ...opts, mine: true });
-  else { m.flash = 0.12; floatText(String(Math.round(dmg)), tv.set(m.x, m.y + m.h + 0.2, m.z), opts.crit ? "#ffd23a" : opts.color || "#fff", opts.crit); sendHost({ t: "ev", e: "hit", id, d: dmg, f: opts.fire || 0, kx: opts.kx || 0, kz: opts.kz || 0 }); }
+  else { m.flash = 0.12; floatText(String(Math.round(dmg)), tv.set(m.x, m.y + m.h + 0.2, m.z), opts.crit ? "#ffd23a" : opts.color || "#fff", opts.crit); sendHost({ t: "ev", e: "hit", id, d: dmg, hv: opts.heavy ? 1 : 0, f: opts.fire || 0, kx: opts.kx || 0, kz: opts.kz || 0 }); }
   if (opts.fire) { if (G.isHost) { m.burnT = 3; m.burnDps = opts.fire; } }
   if (opts.kx && G.isHost && !m.boss) { m.kx += opts.kx; m.kz += opts.kz; }
 }
@@ -506,6 +540,7 @@ function swingHits() {
       hitMob(m.id, dmg, { crit, heavy: true, fire: S.fire ? S.fire * (1 + 0.1 * (P.n.dmg || 0)) : 0, kx: (dx / (d || 1)) * kb, kz: (dz / (d || 1)) * kb }); sfx.hit([m.x, m.z], crit);
       if (S.lifesteal) P.hp = Math.min(S.maxHp, P.hp + dmg * S.lifesteal);
     }
+    G.hitStop(0.09);
     return;
   }
   const hits = [];
@@ -519,7 +554,7 @@ function swingHits() {
     hits.push(m);
   }
   if (!hits.length) return;
-  P.hitCount++;
+  P.hitCount++; G.hitStop(P.weapon.type === "hammer" ? 0.07 : 0.035);
   for (const m of hits) {
     const crit = Math.random() < S.crit, dmg = S.damage * (crit ? 2 : 1), d = Math.hypot(m.x - P.pos.x, m.z - P.pos.z) || 1, kb = (m.type === "troll" || m.type === "guardian" || m.boss ? 1.5 : 5) * (P.weapon.type === "hammer" ? 2.2 : P.weapon.type === "dagger" ? 0.4 : 1);
     hitMob(m.id, dmg, { crit, heavy: P.weapon.type === "hammer", fire: S.fire ? S.fire * (1 + 0.1 * (P.n.dmg || 0)) : 0, kx: ((m.x - P.pos.x) / d) * kb, kz: ((m.z - P.pos.z) / d) * kb });
@@ -926,7 +961,7 @@ function onHostData(id, d) {
     bannerAll(`${d.name} er med!`, ""); renderCode();
   } else if (d.t === "st") applyRemoteState(id, d.s);
   else if (d.t === "ev") {
-    if (d.e === "hit") { const m = G.mobs.find((x) => x.id === d.id); if (m) { G.hurtMob(m, d.d, { by: id }); if (d.f && !m.dead) { m.burnT = 3; m.burnDps = d.f; } if (d.kx && !m.boss && !m.dead) { m.kx += d.kx; m.kz += d.kz; } } }
+    if (d.e === "hit") { const m = G.mobs.find((x) => x.id === d.id); if (m) { G.hurtMob(m, d.d, { by: id, heavy: !!d.hv }); if (d.f && !m.dead) { m.burnT = 3; m.burnDps = d.f; } if (d.kx && !m.boss && !m.dead) { m.kx += d.kx; m.kz += d.kz; } } }
     else if (d.e === "open") hostOpenChest(d.id, id);
     else if (d.e === "tomb") hostWakeTomb(d.id, id);
     else if (d.e === "lh") hostLighthouse(id);
@@ -988,6 +1023,7 @@ function onEvent(d) {
     case "ping": onPing(d); break;
   }
 }
+G.onEnrage = (m) => { bannerAll(`${m.def.name} bliver rasende!`, "Den er hurtigere og har fået et nyt angreb."); sfx.roar([m.x, m.z]); G.shake(0.6); };
 G.hz = (spec) => { makeHazard(G, spec); broadcast({ t: "ev", e: "hz", h: spec }); };
 let netT = 0, allDeadT = 0;
 function netTick(dt) {
@@ -1126,7 +1162,7 @@ function updatePlayer(dt) {
   camera.position.set(P.pos.x + (Math.random() - 0.5) * shakeA * 0.4, P.pos.y + eye + (mv.lengthSq() && P.onGround ? Math.sin(G.time * 11) * 0.04 : 0), P.pos.z + (Math.random() - 0.5) * shakeA * 0.4);
   camera.rotation.set(P.pitch, P.yaw, P.dead ? 0.4 : P.roll > 0 ? Math.sin((P.roll / 0.35) * Math.PI) * 0.25 : 0);
   if (P.roll > 0) camera.position.y -= Math.sin((P.roll / 0.35) * Math.PI) * 0.6;
-  animateHand(mv.lengthSq() > 0);
+  animateHand(mv.lengthSq() > 0); updateTrail();
 }
 
 // ---------------------------------------------------------------- the smiths' shop: weapons, armour, potions
@@ -1368,7 +1404,8 @@ function frame(now) {
     applySky(DAY_LEN * 0.32, realDt);
     renderer.render(scene, camera); return;
   }
-  const dt = G.paused ? 0 : realDt;
+  let dt = G.paused ? 0 : realDt;
+  if (hitStop > 0) { hitStop -= realDt; dt *= 0.06; }
   if (!G.paused) {
     G.time += dt;
     updateSpecial(dt); updatePlayer(dt); updateArrows(dt); updateBolts(dt); updatePet(dt); updatePings(dt); updateDayNight(dt);
