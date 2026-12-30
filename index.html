@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slashing Simulator</title>
+<link rel="stylesheet" href="./style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cpath d=%22M50 6 58 6 58 14 26 46 18 38Z%22 fill=%22%23dfe6ee%22 stroke=%22%23333%22 stroke-width=%222%22/%3E%3Cpath d=%22M14 34 30 50M20 44 10 54%22 stroke=%22%238a5a2b%22 stroke-width=%226%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="menu" class="screen">
+  <div class="menu-card">
+    <h1>Slashing<br>Simulator</h1>
+    <p class="tag">Overlev så mange dage som muligt på øen.</p>
+    <button id="b-start" class="primary big">Start</button>
+    <label for="quality">Grafik</label>
+    <select id="quality">
+      <option value="low">Lav (hurtigst, til ældre computere)</option>
+      <option value="normal">Normal</option>
+      <option value="high">Høj (pænest, kræver en god computer)</option>
+    </select>
+    <details class="howto" open>
+      <summary>Sådan spiller du</summary>
+      <ul>
+        <li><b>WASD</b> gå, <b>mus</b> kig, <b>Shift</b> løb, <b>Mellemrum</b> hop.</li>
+        <li><b>Venstreklik</b> slå. Hold knappen nede for at blive ved.</li>
+        <li>Nak monstre for at få <b>mønter</b>. Brug dem på <b>kister</b> (<b>E</b>). Hver kiste giver en <b>power-up</b>, og de kan stables uendeligt.</li>
+        <li><b>Gravsten</b> (lilla på kortet): tryk <b>E</b> for at vække 3 gravvogtere. Besejr dem og få en gylden kiste.</li>
+        <li><b>Smeden</b> i landsbyen sælger bedre våben og livseliksir (drik med <b>Q</b>).</li>
+        <li>Om natten kommer der flere monstre. Fra 3. nat kommer der en <b>boss</b> hver nat.</li>
+        <li><b>Tab</b> viser dine power-ups. <b>M</b> slår musikken til og fra. <b>Esc</b> sætter spillet på pause.</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<div id="hud" hidden>
+  <div id="topleft"><span id="day"></span><span id="clock"></span></div>
+  <canvas id="minimap" width="170" height="170"></canvas>
+  <div id="bossbar" hidden><b id="boss-name"></b><div class="bar"><div id="boss-fill"></div></div></div>
+  <div id="cross"></div>
+  <div id="prompt"></div>
+  <div id="bottomleft">
+    <div class="pbar hp"><div id="hp-fill"></div><span id="hp-text"></span></div>
+    <div class="pbar st"><div id="st-fill"></div></div>
+    <div class="row"><span id="coins"></span><span id="potions"></span></div>
+  </div>
+  <div id="powers"></div>
+  <div id="toasts"></div>
+  <div id="floaters"></div>
+  <div id="banner" hidden><b id="banner-title"></b><span id="banner-sub"></span></div>
+  <div id="card" hidden><small id="card-rarity"></small><b id="card-name"></b><span id="card-desc"></span></div>
+  <div id="powers-panel" hidden><b>Dine power-ups</b><div id="powers-list"></div></div>
+  <div id="hurt"></div>
+</div>
+
+<div id="pause" class="screen dim" hidden><div class="menu-card small"><h2>Pause</h2><p>Klik for at fortsætte.</p></div></div>
+
+<div id="shop" class="screen dim" hidden>
+  <div class="menu-card wide">
+    <h2>Smeden</h2>
+    <p class="tag" id="shop-coins"></p>
+    <div id="shop-list"></div>
+    <button id="b-shop-close">Luk (Esc)</button>
+  </div>
+</div>
+
+<div id="dead" class="screen dim" hidden>
+  <div class="menu-card">
+    <h2>Du døde</h2>
+    <p class="tag" id="dead-by"></p>
+    <div id="dead-stats"></div>
+    <button id="b-again" class="primary big">Ny ø</button>
+    <button id="b-same">Samme ø igen</button>
+  </div>
+</div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
