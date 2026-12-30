@@ -13,15 +13,15 @@ function limb(w, h, d, m, x, y, z) { const p = new THREE.Group(); p.position.set
 // ---------------------------------------------------------------- the monsters
 // ai: melee (walk up and hit), ranged (keep away and shoot, not very precisely), ghost (blinks behind you), bomber (runs in and explodes)
 export const MOBS = {
-  slime: { name: "Slim", hp: 28, dmg: 8, speed: 3.2, coins: 3, r: 0.6, reach: 1.4, cd: 1.2, wind: 0.35, h: 1.0, aggro: 14 },
-  goblin: { name: "Nisse", hp: 40, dmg: 9, speed: 4.6, coins: 4, r: 0.45, reach: 1.6, cd: 1.0, wind: 0.35, h: 1.4, aggro: 18 },
-  skeleton: { name: "Skelet", hp: 65, dmg: 13, speed: 3.7, coins: 7, r: 0.45, reach: 1.8, cd: 1.2, wind: 0.45, h: 1.9, aggro: 18, model: { kind: "minion", weapon: "blade" } },
+  slime: { name: "Slim", hp: 28, dmg: 8, speed: 3.2, coins: 3, r: 0.6, reach: 1.4, cd: 1.2, wind: 0.55, h: 1.0, aggro: 14 },
+  goblin: { name: "Nisse", hp: 40, dmg: 9, speed: 4.6, coins: 4, r: 0.45, reach: 1.6, cd: 1.0, wind: 0.5, h: 1.4, aggro: 18 },
+  skeleton: { name: "Skelet", hp: 65, dmg: 13, speed: 3.7, coins: 7, r: 0.45, reach: 1.8, cd: 1.2, wind: 0.55, h: 1.9, aggro: 18, model: { kind: "minion", weapon: "blade" } },
   archer: { name: "Skeletbueskytte", hp: 50, dmg: 11, speed: 3.4, coins: 8, r: 0.45, reach: 24, cd: 2.4, wind: 0.8, h: 1.9, aggro: 24, ai: "ranged", spread: 3.2, arrow: 21, model: { kind: "rogue", weapon: "crossbow" } },
   mage: { name: "Skeletmagiker", hp: 55, dmg: 14, speed: 3.2, coins: 9, r: 0.45, reach: 20, cd: 3.0, wind: 0.9, h: 2.0, aggro: 22, ai: "ranged", spread: 2.2, arrow: 11, orb: true, model: { kind: "mage", weapon: "staff" } },
-  wolf: { name: "Ulv", hp: 50, dmg: 11, speed: 6.4, coins: 6, r: 0.6, reach: 1.7, cd: 0.9, wind: 0.3, h: 1.1, aggro: 22 },
+  wolf: { name: "Ulv", hp: 50, dmg: 11, speed: 6.4, coins: 6, r: 0.6, reach: 1.7, cd: 0.9, wind: 0.5, h: 1.1, aggro: 22 },
   troll: { name: "Trold", hp: 260, dmg: 24, speed: 3.0, coins: 26, r: 1.1, reach: 2.7, cd: 1.6, wind: 0.7, h: 3.2, aggro: 16 },
   guardian: { name: "Gravvogter", hp: 420, dmg: 24, speed: 4.1, coins: 45, r: 0.9, reach: 2.5, cd: 1.3, wind: 0.55, h: 2.8, aggro: 40, model: { kind: "warrior", weapon: "axe", offhand: "shield" }, heavy: true },
-  ghost: { name: "Spøgelse", hp: 170, dmg: 15, speed: 6.0, coins: 32, r: 0.5, reach: 1.7, cd: 0.9, wind: 0.3, h: 2.0, aggro: 40, ai: "ghost" },
+  ghost: { name: "Spøgelse", hp: 170, dmg: 15, speed: 6.0, coins: 32, r: 0.5, reach: 1.7, cd: 0.9, wind: 0.5, h: 2.0, aggro: 40, ai: "ghost" },
   bomber: { name: "Sprængskelet", hp: 90, dmg: 42, speed: 5.4, coins: 28, r: 0.5, reach: 2.2, cd: 1, wind: 1.0, h: 1.6, aggro: 40, ai: "bomber", model: { kind: "minion", tint: 0xff9a8a } },
   bigslime: { name: "Kæmpeslim", hp: 300, dmg: 18, speed: 3.0, coins: 14, r: 1.3, reach: 2.2, cd: 1.4, wind: 0.45, h: 2.2, aggro: 40, split: true },
 };
@@ -234,12 +234,22 @@ export function updateHazards(G, dt) {
       }
     } else if (h.kind === "orb") {
       h.life -= dt;
+      if (h.stuck) { done = h.life <= 0; if (done) { for (const k of ["mesh"]) if (h[k]) G.scene.remove(h[k]); G.hazards.splice(i, 1); } continue; }
       if (h.homing) { const tp = G.posOf(h.target) || P; tmp.set(tp.x, tp.y + 1.1, tp.z).sub(h.pos).normalize().multiplyScalar(h.vel.length()); h.vel.lerp(tmp, Math.min(1, h.homing * dt)); }
       if (h.arrow) h.vel.y -= 4 * dt;
-      h.pos.addScaledVector(h.vel, dt); h.mesh.position.copy(h.pos);
+      // small steps, so a fast arrow on a slow computer cannot skip through a thin trunk
+      const steps = Math.max(1, Math.ceil((h.vel.length() * dt) / 0.3));
+      for (let k = 0; k < steps; k++) {
+        h.pos.addScaledVector(h.vel, dt / steps);
+        if (h.pos.y < G.world.height(h.pos.x, h.pos.z) || G.world.solidAt(h.pos.x, h.pos.y, h.pos.z)) break;
+      }
+      h.mesh.position.copy(h.pos);
       if (h.arrow) h.mesh.lookAt(look.copy(h.pos).add(h.vel)); else h.mesh.scale.setScalar(1 + Math.sin(G.time * 20) * 0.15);
       if (alive && h.pos.distanceTo(tmp.set(P.x, P.y + 1.0, P.z)) < (h.arrow ? 0.7 : 0.95)) { G.damagePlayer(h.dmg, null, h.name || "En skyggekugle"); done = true; }
-      if (h.pos.y < G.world.height(h.pos.x, h.pos.z)) done = true;
+      if (!done && (h.pos.y < G.world.height(h.pos.x, h.pos.z) || G.world.solidAt(h.pos.x, h.pos.y, h.pos.z))) {
+        if (h.arrow) { h.stuck = true; h.life = 8; h.pos.addScaledVector(h.vel, 0.02); h.mesh.position.copy(h.pos); sfx.thunk([h.pos.x, h.pos.z]); }
+        else { G.burst(h.pos.x, h.pos.y, h.pos.z, 0xc46bff, 6, 3); done = true; }
+      }
       if (h.life <= 0) done = true;
     } else if (h.kind === "pool") {
       h.life -= dt; h.mesh.material.opacity = 0.35 + Math.sin(G.time * 8 + h.x) * 0.1;
@@ -285,12 +295,25 @@ function bossPose(m, u) {
   }
   if (u.breath) u.breath.visible = s === "breath1";
 }
+// a red patch on the ground in front of a monster that is about to hit, and a red glow, so you can see the blow coming
+const telG = new THREE.CircleGeometry(1, 20, Math.PI / 2 - 0.75, 1.5); telG.rotateX(-Math.PI / 2);
+const telM = new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide });
+function telegraph(G, m) {
+  const on = !m.dying && (m.state === "windup" || m.state === "punch" || m.state === "swipe");
+  if (!on) { if (m.tel) m.tel.visible = false; return; }
+  if (!m.tel) { m.tel = new THREE.Mesh(telG, telM.clone()); m.tel.position.y = 0.08; m.tel.renderOrder = 3; m.mesh.add(m.tel); }
+  const reach = (m.boss ? m.def.reach + 1 : m.def.reach + m.r + 0.4) / (m.mesh.scale.x || 1);
+  m.tel.visible = true; m.tel.scale.setScalar(reach); m.tel.material.opacity = 0.3 + Math.abs(Math.sin(G.time * 14)) * 0.35;
+  for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive && m.flash <= 0) mt.emissive.setHex(Math.sin(G.time * 20) > 0 ? 0x661100 : 0x220000);
+}
 function finishMesh(G, m, moving, dt) {
   m.mesh.position.set(m.x, m.y + (m.hop || 0), m.z); m.mesh.rotation.y = m.yaw;
   animate(m, moving, dt);
   if (m.flash > 0) { m.flash -= dt; for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(m.flash > 0 ? 0x993322 : (m.state === "fuse" && Math.sin(G.time * 30) > 0 ? 0x992200 : 0x000000)); }
   else if (m.state === "fuse") for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(Math.sin(G.time * 30) > 0 ? 0xaa2200 : 0);
   if (m.bar) { m.bar.visible = m.hp < m.maxHp && !m.dying; if (m.bar.visible) { m.bar.quaternion.copy(G.camera.quaternion); m.barFg.scale.x = Math.max(0.001, m.hp / m.maxHp); m.barFg.position.x = -(1 - m.barFg.scale.x) / 2; } }
+  const wasTel = m.tel && m.tel.visible; telegraph(G, m);
+  if (wasTel && !m.tel.visible && m.flash <= 0) for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(0);
 }
 
 // ---------------------------------------------------------------- the host's monster brains
@@ -332,7 +355,11 @@ export function updateMobs(G, dt) {
         // keep a middle distance and shoot when ready
         if (dist > m.def.reach * 0.75) { moveToward(G, m, tgt.pos.x, tgt.pos.z, m.speed, dt); moving = true; }
         else if (dist < 8) { moveToward(G, m, m.x - dx, m.z - dz, m.speed * 0.8, dt); moving = true; }
-        if (m.atkT <= 0 && dist < m.def.reach) { m.state = "aim"; m.st = m.def.wind; }
+        if (m.strafeT > 0) { m.strafeT -= dt; moveToward(G, m, m.x + dz / dist * m.strafeDir * 3, m.z - dx / dist * m.strafeDir * 3, m.speed, dt); moving = true; }
+        else if (m.atkT <= 0 && dist < m.def.reach) {
+          if (G.world.lineBlocked(m.x, m.y + m.h * 0.75, m.z, tgt.pos.x, tgt.pos.y + 1, tgt.pos.z)) { m.strafeT = 1.2 + Math.random(); m.strafeDir = Math.random() < 0.5 ? 1 : -1; m.atkT = 0.3; }
+          else { m.state = "aim"; m.st = m.def.wind; }
+        }
       } else if (ai === "bomber" && dist < m.def.reach + m.r) {
         m.state = "fuse"; m.st = m.def.wind; sfx.fire([m.x, m.z]);
         hz(G, { kind: "marker", x: m.x, z: m.z, radius: 3.6, delay: m.def.wind, dmg: m.dmg, name: "Et sprængskelet", shake: 0.5 });
@@ -344,7 +371,7 @@ export function updateMobs(G, dt) {
             m.blinkT = 4 + Math.random() * 3; G.burst(m.x, m.y + 1.2, m.z, 0xdff6ff, 14, 5);
             const bx = tgt.pos.x + Math.sin(tgt.yaw) * 2.4, bz = tgt.pos.z + Math.cos(tgt.yaw) * 2.4;
             if (G.world.height(bx, bz) > 0) { m.x = bx; m.z = bz; } G.burst(m.x, m.y + 1.2, m.z, 0xdff6ff, 14, 5); sfx.zap([m.x, m.z]);
-            m.state = "windup"; m.st = 0.55; startAct(m, "attack");
+            m.state = "windup"; m.st = 0.7; startAct(m, "attack");
           }
         }
         if (m.state !== "windup") {
@@ -518,5 +545,7 @@ export function updatePuppets(G, dt) {
     animate(m, m.moving, dt);
     if (m.flash > 0) { m.flash -= dt; for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(m.flash > 0 ? 0x993322 : 0); }
     if (m.bar) { m.bar.visible = m.hp < m.maxHp; if (m.bar.visible) { m.bar.quaternion.copy(G.camera.quaternion); m.barFg.scale.x = Math.max(0.001, m.hp / m.maxHp); m.barFg.position.x = -(1 - m.barFg.scale.x) / 2; } }
+    const wasTel = m.tel && m.tel.visible; telegraph(G, m);
+    if (wasTel && !m.tel.visible && m.flash <= 0) for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(0);
   }
 }

@@ -76,7 +76,24 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
   // ---------------------------------------------------------------- colliders: circles (trees, rocks) in a grid, boxes (stalls)
   const CELL = 8, grid = new Map(), boxes = [];
   const key = (x, z) => Math.floor(x / CELL) + "," + Math.floor(z / CELL);
-  function addCircle(x, z, r) { const k = key(x, z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push({ x, z, r }); }
+  // a solid round thing; h is how tall it is, so arrows can fly over low rocks but not through trees
+  function addCircle(x, z, r, h = 3) { const k = key(x, z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push({ x, z, r, y0: height(x, z), h }); }
+  // is this point inside a tree, rock, house or stall?
+  function solidAt(x, y, z) {
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const list = grid.get(cx + i + "," + (cz + j)); if (!list) continue;
+      for (const o of list) if (y < o.y0 + o.h && y > o.y0 - 0.5 && Math.hypot(x - o.x, z - o.z) < o.r + 0.1) return true;
+    }
+    for (const b of boxes) if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && y < (b.top ?? 99)) return true;
+    return false;
+  }
+  // is there something solid on the straight line between two points?
+  function lineBlocked(x0, y0, z0, x1, y1, z1) {
+    const d = Math.hypot(x1 - x0, y1 - y0, z1 - z0), n = Math.ceil(d / 0.7);
+    for (let i = 1; i < n; i++) { const t = i / n; if (solidAt(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t)) return true; }
+    return false;
+  }
   function collide(p, r) {
     const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
@@ -111,7 +128,7 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
     const sc = 0.8 + R() * 0.7; q.setFromAxisAngle(up, R() * 6.28); s3.set(sc, sc * (0.85 + R() * 0.4), sc); p3.set(x, height(x, z) - 0.15, z);
     m4.compose(p3, q, s3); trunks.setMatrixAt(placed, m4); leaves.setMatrixAt(placed, m4);
     leaves.setColorAt(placed, c.setHSL(0.27 + R() * 0.08, 0.5 + R() * 0.2, 0.26 + R() * 0.1));
-    addCircle(x, z, 0.45 * sc); treeSpots.push([x, z]); placed++;
+    addCircle(x, z, 0.45 * sc, 6 * sc); treeSpots.push([x, z]); placed++;
   }
   trunks.count = leaves.count = placed; trunks.castShadow = leaves.castShadow = true; scene.add(trunks, leaves);
   const nRocks = 420, rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x8a8781, flatShading: true }), nRocks);
@@ -119,7 +136,7 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
   for (let t = 0; t < nRocks * 5 && rp < nRocks; t++) {
     const x = (R() - 0.5) * ISLAND_R * 2, z = (R() - 0.5) * ISLAND_R * 2; if (!onLand(x, z, 0.4, 34) || nearVillage(x, z, 4)) continue;
     const sc = 0.4 + R() * R() * 2.2; q.setFromEuler(new THREE.Euler(R(), R() * 6, R())); s3.set(sc * (1 + R() * 0.5), sc * 0.7, sc); p3.set(x, height(x, z), z);
-    m4.compose(p3, q, s3); rocks.setMatrixAt(rp, m4); if (sc > 0.9) addCircle(x, z, sc * 0.9); rp++;
+    m4.compose(p3, q, s3); rocks.setMatrixAt(rp, m4); if (sc > 0.9) addCircle(x, z, sc * 0.9, sc * 1.1); rp++;
   }
   rocks.count = rp; rocks.castShadow = true; scene.add(rocks);
 
@@ -144,7 +161,7 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
 
   // ---------------------------------------------------------------- villages: houses around a square, a smith's stall, a well, lanterns
   const wallM = new THREE.MeshLambertMaterial({ color: 0xe8dcc0, flatShading: true }), roofM = new THREE.MeshLambertMaterial({ color: 0xa8432f, flatShading: true }), woodM = new THREE.MeshLambertMaterial({ color: 0x7a5534, flatShading: true });
-  const smiths = [], lanterns = [], villageLights = [];
+  const smiths = [], lanterns = [], villageLights = [], statues = [];
   for (const v of villages) {
     const vg = new THREE.Group(); scene.add(vg);
     for (let i = 0; i < 5; i++) {
@@ -153,7 +170,7 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
       const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 2.8, l), wallM); wall.position.y = 1.4; wall.castShadow = wall.receiveShadow = true;
       const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 3.4, 2, 4, 1), roofM); roof.position.y = 3.8; roof.rotation.y = Math.PI / 4; roof.scale.set(1, 1, 1.25); roof.castShadow = true;
       const door = new THREE.Mesh(new THREE.BoxGeometry(1, 1.8, 0.1), woodM); door.position.set(0, 0.9, l / 2 + 0.03);
-      h.add(wall, roof, door); vg.add(h); addCircle(x, z, (Math.hypot(w, l) / 2) * 0.95);
+      h.add(wall, roof, door); vg.add(h); addCircle(x, z, (Math.hypot(w, l) / 2) * 0.95, 4.8);
     }
     const smith = { x: v.x, z: v.z - 3.5 }; smiths.push(smith);
     const stall = new THREE.Group(); stall.position.set(smith.x, v.y, smith.z);
@@ -168,13 +185,26 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
     const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.06, 10), new THREE.MeshLambertMaterial({ color: 0x8a8f99 })); shield.rotation.x = Math.PI / 2; shield.position.set(1.3, 1.7, -0.4);
     for (let i = 0; i < 3; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.1, 0.03), new THREE.MeshLambertMaterial({ color: [0xb8b8c0, 0x8fd3ff, 0xffc94a][i], emissive: [0, 0x113344, 0x332200][i] })); s.position.set(-1.1 + i * 0.35, 1.6, -0.35); s.rotation.z = 0.15; stall.add(s); }
     stall.add(counter, awning, anvil, body, head, beard, shield); vg.add(stall);
-    boxes.push({ x0: smith.x - 1.7, x1: smith.x + 1.7, z0: smith.z - 1.6, z1: smith.z + 0.55 });
+    boxes.push({ x0: smith.x - 1.7, x1: smith.x + 1.7, z0: smith.z - 1.6, z1: smith.z + 0.55, top: v.y + 2.8 });
     const well = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.1, 0.9, 10), new THREE.MeshLambertMaterial({ color: 0x9c9890, flatShading: true })); well.position.set(v.x + 3.5, v.y + 0.45, v.z + 3); well.castShadow = true; vg.add(well); addCircle(well.position.x, well.position.z, 1.1);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + 0.2, x = v.x + Math.cos(a) * 7, z = v.z + Math.sin(a) * 7;
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.6, 5), woodM); pole.position.set(x, v.y + 1.3, z);
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.4, 0.35), new THREE.MeshBasicMaterial({ color: 0xffd27a })); lamp.position.set(x, v.y + 2.75, z);
       vg.add(pole, lamp); lanterns.push(lamp);
+    }
+    // a statue where fallen team mates can be brought back for coins
+    {
+      const sx = v.x - 3.5, sz = v.z + 3.2, stone = new THREE.MeshLambertMaterial({ color: 0xcfcac0, flatShading: true });
+      const st = new THREE.Group(); st.position.set(sx, v.y, sz);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.6, 1.4), stone); plinth.position.y = 0.3;
+      const fig = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 1.6, 7), stone); fig.position.y = 1.4;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), stone); head.position.y = 2.45;
+      const wingG = new THREE.BoxGeometry(0.1, 1.1, 0.7);
+      const wl = new THREE.Mesh(wingG, stone); wl.position.set(-0.35, 1.7, 0.25); wl.rotation.z = 0.5; const wr = new THREE.Mesh(wingG, stone); wr.position.set(0.35, 1.7, 0.25); wr.rotation.z = -0.5;
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 6, 16), new THREE.MeshBasicMaterial({ color: 0xffe9a0 })); halo.position.y = 2.85; halo.rotation.x = Math.PI / 2;
+      st.add(plinth, fig, head, wl, wr, halo); st.traverse((o) => { if (o.isMesh) o.castShadow = true; }); vg.add(st);
+      addCircle(sx, sz, 0.8, 3); statues.push({ x: sx, z: sz, v });
     }
     const light = new THREE.PointLight(0xffc070, 0, 30, 1.6); light.position.set(v.x, v.y + 4, v.z); scene.add(light); villageLights.push(light);
   }
@@ -213,7 +243,7 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     treeSpots.forEach(([x, z], i) => { if (Math.hypot(x - lighthouse.x, z - lighthouse.z) < 9) { trunks.setMatrixAt(i, zero); leaves.setMatrixAt(i, zero); } });
     for (const [k, list] of grid) grid.set(k, list.filter((o) => Math.hypot(o.x - lighthouse.x, o.z - lighthouse.z) > 9));
-    addCircle(lighthouse.x, lighthouse.z, 3.4);
+    addCircle(lighthouse.x, lighthouse.z, 3.4, 20);
   }
 
   // ---------------------------------------------------------------- chests (four price levels plus the free golden reward) and tombstones
@@ -242,7 +272,7 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
     const rune = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.05), new THREE.MeshBasicMaterial({ color: TOMB_TYPES[type].color })); rune.position.set(0, 1.2, 0.21); rune.rotation.z = Math.PI / 4;
     const mound = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, 2.2), moundM); mound.position.set(0, 0.1, 1.3);
     g.add(slab, top, rune, mound); g.position.set(x, y, z); g.rotation.y = ((x * 5.1 + z * 2.3) % 6.28); scene.add(g);
-    addCircle(x, z, 0.8);
+    addCircle(x, z, 0.8, 2.2);
     const t = { id: id || nextId++, x, z, type, mesh: g, rune, used: false, alive: 0 };
     nextId = Math.max(nextId, t.id + 1); tombs.push(t); return t;
   }
@@ -267,5 +297,5 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
   }
   mg.putImageData(img, 0, 0);
 
-  return { seed, lighthouse, height, collide, addChest, addTomb, scatterNew, spawnApples, takeApple, appleList, randomLand, onLand, nearVillage, village, villages, smiths, chests, tombs, lanterns, villageLights, water, mapCanvas, CHESTS };
+  return { seed, lighthouse, height, collide, solidAt, lineBlocked, addChest, addTomb, scatterNew, spawnApples, takeApple, appleList, randomLand, onLand, nearVillage, village, villages, smiths, statues, chests, tombs, lanterns, villageLights, water, mapCanvas, CHESTS };
 }

@@ -284,6 +284,8 @@ function nearestInteract() {
   for (const c of world.chests) { if (c.open) continue; const d = Math.hypot(c.x - P.pos.x, c.z - P.pos.z); if (d < bd) { bd = d; best = { kind: "chest", c }; } }
   for (const t of world.tombs) { if (t.used) continue; const d = Math.hypot(t.x - P.pos.x, t.z - P.pos.z); if (d < bd + 0.4) { bd = d; best = { kind: "tomb", t }; } }
   for (const s of world.smiths) if (Math.hypot(s.x - P.pos.x, s.z + 0.8 - P.pos.z) < 3.4) best = { kind: "smith" };
+  if (online()) for (const st of world.statues) if (Math.hypot(st.x - P.pos.x, st.z - P.pos.z) < 3) best = { kind: "statue", st };
+  if (online()) for (const r of Object.values(G.remotes)) if (r.dead && Math.hypot(r.pos.x - P.pos.x, r.pos.z - P.pos.z) < 2.8) best = { kind: "revive", r };
   if (Math.hypot(world.lighthouse.x - P.pos.x, world.lighthouse.z - P.pos.z) < 8.5) best = { kind: "lighthouse" };
   return best;
 }
@@ -296,10 +298,41 @@ function interact() {
   } else if (it.kind === "tomb") {
     if (G.isHost) hostWakeTomb(it.t.id, G.myId); else sendHost({ t: "ev", e: "tomb", id: it.t.id });
   } else if (it.kind === "smith") openShop();
+  else if (it.kind === "statue") {
+    const down = Object.values(G.remotes).filter((r) => r.dead); if (!down.length) { toast("Der er ingen faldne holdkammerater at genoplive."); return; }
+    const price = statuePrice(); if (P.coins < price) { sfx.deny(); toast(`Det koster ${price} mønter at genoplive ved statuen.`, "bad"); return; }
+    P.coins -= price; sfx.powerup("rare"); const at = [it.st.v.x, it.st.v.y, it.st.v.z + 4];
+    if (G.isHost) hostStatue(at, G.myId); else sendHost({ t: "ev", e: "statue", at });
+  }
   else if (it.kind === "lighthouse") { if (G.isHost) hostLighthouse(G.myId); else sendHost({ t: "ev", e: "lh" }); }
 }
 // ---------------------------------------------------------------- the goal: three boss hearts in the lighthouse call the last boss; beat it to escape
 const HEARTS = { colossus: { name: "Stenhjertet", color: 0xff9a2a }, witch: { name: "Skyggehjertet", color: 0xc06bff }, firetroll: { name: "Ildhjertet", color: 0xff4a1a } };
+// ---------------------------------------------------------------- bringing fallen team mates back: hold E next to them, or pay at a village statue
+const statuePrice = () => 40 + 20 * G.day;
+const REVIVE_TIME = 3;
+let reviveT = 0, reviveWho = null;
+function updateRevive(dt) {
+  const it = !P.dead && !anyModal() ? nearestInteract() : null;
+  if (it?.kind === "revive" && keys.e) {
+    if (reviveWho !== it.r.id) { reviveWho = it.r.id; reviveT = 0; }
+    reviveT += dt;
+    if (reviveT >= REVIVE_TIME) { reviveT = 0; reviveWho = null; sfx.powerup("epic"); if (G.isHost) hostRevive(it.r.id, G.myId, null); else sendHost({ t: "ev", e: "revive", id: it.r.id }); }
+  } else { reviveT = 0; reviveWho = null; }
+}
+function hostRevive(id, by, at) {
+  const ev = { e: "revived", id, by, at };
+  if (id === G.myId) onRevived(ev); else sendTo(id, { t: "ev", ...ev });
+}
+function hostStatue(at, by) {
+  for (const t of G.targets()) if (!t.alive && t.id !== by) hostRevive(t.id, by, at);
+  bannerAll("Statuen lyser op", `${nameOf(by)} betalte for at bringe de faldne tilbage til landsbyen.`);
+}
+function onRevived(ev) {
+  if (!P.dead) return;
+  P.dead = false; P.hp = S.maxHp * 0.4; P.iframe = 3; if (ev.at) P.pos.set(ev.at[0], ev.at[1], ev.at[2]);
+  banner("Du er tilbage!", ev.at ? `${nameOf(ev.by)} genoplivede dig ved statuen.` : `${nameOf(ev.by)} hjalp dig op.`); G.burst(P.pos.x, P.pos.y + 1, P.pos.z, 0xffe9a0, 30, 6);
+}
 function hostLighthouse(by) {
   const H = G.hearts;
   if (H.got.length > H.placed.length) { H.placed = H.got.slice(); const ev = { e: "placed", placed: H.placed, by }; broadcast({ t: "ev", ...ev }); onPlaced(ev); return; }
@@ -515,6 +548,8 @@ function onHostData(id, d) {
     else if (d.e === "open") hostOpenChest(d.id, id);
     else if (d.e === "tomb") hostWakeTomb(d.id, id);
     else if (d.e === "lh") hostLighthouse(id);
+    else if (d.e === "revive") hostRevive(d.id, id, null);
+    else if (d.e === "statue") hostStatue(d.at, id);
   }
 }
 function joinGame(code) {
@@ -563,6 +598,7 @@ function onEvent(d) {
     case "placed": onPlaced(d); break;
     case "lit": onLit(d); break;
     case "win": win(); break;
+    case "revived": onRevived(d); break;
   }
 }
 G.hz = (spec) => { makeHazard(G, spec); broadcast({ t: "ev", e: "hz", h: spec }); };
@@ -758,6 +794,8 @@ function updateHUD(dt) {
   if (it?.kind === "chest") { const d = chestDef(it.c.tier); pr = it.c.golden ? "[E] Åbn den gyldne kiste (gratis)" : `[E] Åbn ${d.name.toLowerCase()}n (${chestPrice(it.c)} mønter)`; }
   else if (it?.kind === "tomb") pr = `[E] Væk ${TOMB_TYPES[it.t.type].name.toLowerCase()}: ${TOMB_TYPES[it.t.type].desc.toLowerCase()}`;
   else if (it?.kind === "smith") pr = "[E] Køb våben og rustning hos smeden";
+  else if (it?.kind === "revive") pr = reviveWho ? `Genopliver ${it.r.name}... ${Math.round((reviveT / REVIVE_TIME) * 100)} %` : `Hold [E] nede for at genoplive ${it.r.name}`;
+  else if (it?.kind === "statue") { const n = Object.values(G.remotes).filter((r) => r.dead).length; pr = n ? `[E] Genopliv ${n === 1 ? "din faldne holdkammerat" : `${n} faldne holdkammerater`} her (${statuePrice()} mønter)` : "Genoplivningsstatue: her kan faldne holdkammerater bringes tilbage"; }
   else if (it?.kind === "lighthouse") { const H = G.hearts; pr = H.got.length > H.placed.length ? "[E] Sæt bosshjerterne i fyrtårnet" : H.placed.length === 3 && !H.lit ? "[E] Tænd fyrtårnet og kald Havets Vogter frem" : H.lit ? "Fyrtårnet er tændt" : `Fyrtårnet mangler ${3 - H.placed.length} bosshjerter. Bosserne bærer dem.`; }
   txt("prompt", P.dead ? "" : pr);
   const boss = G.mobs.find((m) => m.boss && !m.dying);
@@ -789,7 +827,7 @@ function updateMinimap(dt) {
 function die(by) {
   P.dead = true; P.hp = 0; sfx.death();
   if (!online()) { gameOver(by); return; }
-  toast(`${by || "Noget"} fik ram på dig. Du rejser dig igen ved daggry, hvis de andre klarer natten.`, "bad");
+  toast(`${by || "Noget"} fik ram på dig. En holdkammerat kan hjælpe dig op, eller du rejser dig ved daggry.`, "bad");
 }
 function revive() {
   P.dead = false; P.hp = S.maxHp * 0.6; const v = world.villages[0]; P.pos.set(v.x, v.y, v.z + 4); P.iframe = 3;
@@ -881,7 +919,7 @@ function frame(now) {
     G.time += dt;
     updatePlayer(dt); updateDayNight(dt);
     if (G.isHost) { updateSpawning(dt); updateMobs(G, dt); } else updatePuppets(G, dt);
-    updateHazards(G, dt); updateCoins(dt); updateApples(); updateChests(dt); updateRemotes(dt);
+    updateHazards(G, dt); updateCoins(dt); updateApples(); if (online()) updateRevive(dt); updateChests(dt); updateRemotes(dt);
     for (let i = bolts.length - 1; i >= 0; i--) { bolts[i].t -= dt; if (bolts[i].t <= 0) { scene.remove(bolts[i].line); bolts.splice(i, 1); } }
     setListener(P.pos.x, P.pos.z, P.yaw);
     setMusic(G.mobs.some((m) => m.boss && !m.dying) ? "boss" : G.night ? "night" : "day");
@@ -893,4 +931,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-if (location.hash === "#debug") window.__slash = { G, P, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };
+if (location.hash === "#debug") window.__slash = { G, P, keys, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };

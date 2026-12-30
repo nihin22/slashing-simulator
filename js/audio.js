@@ -75,6 +75,7 @@ export const sfx = {
   tomb(pos) { if (!ok()) return; const d = out(pos, 1.2, 60); [110, 104, 98].forEach((f, i) => tone({ f, type: "sawtooth", len: 0.7, vol: 0.12, lp: 700, delay: i * 0.25, dest: d })); noise({ len: 1.2, vol: 0.2, type: "lowpass", f: 300, dest: d }); },
   eat() { if (!ok()) return; const d = out(); [0, 0.09].forEach((t) => noise({ len: 0.07, vol: 0.25, f: 2200, q: 2, delay: t, dest: d })); tone({ f: 520, f2: 780, type: "triangle", len: 0.18, vol: 0.08, delay: 0.15, dest: d }); },
   bow(pos) { if (!ok()) return; const d = out(pos, 1, 45); tone({ f: 180, f2: 90, type: "triangle", len: 0.12, vol: 0.2, dest: d }); noise({ len: 0.15, vol: 0.15, f: 2500, f2: 900, q: 2, dest: d }); },
+  thunk(pos) { if (!ok()) return; const d = out(pos, 0.8, 30); tone({ f: 260, f2: 120, type: "triangle", len: 0.08, vol: 0.2, dest: d }); noise({ len: 0.05, vol: 0.15, type: "lowpass", f: 900, dest: d }); },
   victory() { if (!ok()) return; const d = out(); [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone({ f, type: "triangle", len: 0.35, vol: 0.13, delay: i * 0.12, dest: d })); },
   death() { if (!ok()) return; const d = out(); [392, 330, 262, 196].forEach((f, i) => tone({ f, type: "triangle", len: 0.5, vol: 0.13, delay: i * 0.25, dest: d })); },
 };
