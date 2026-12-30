@@ -4,7 +4,8 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 
 const CHAR_FILES = { minion: "skeleton_minion", warrior: "skeleton_warrior", rogue: "skeleton_rogue", mage: "skeleton_mage", knight: "knight" };
-const WEAPON_FILES = { blade: "Skeleton_Blade", axe: "Skeleton_Axe", crossbow: "Skeleton_Crossbow", shield: "Skeleton_Shield_Small_A", staff: "Skeleton_Staff" };
+const WEAPON_FILES = { blade: "Skeleton_Blade", axe: "Skeleton_Axe", crossbow: "Skeleton_Crossbow", shield: "Skeleton_Shield_Small_A", staff: "Skeleton_Staff",
+  sword_1handed: "sword_1handed", sword_2handed: "sword_2handed", sword_2handed_color: "sword_2handed_color", axe_1handed: "axe_1handed", axe_2handed: "axe_2handed", dagger: "dagger" };
 const src = {}, weapons = {};
 const loader = new GLTFLoader();
 const load = (url) => new Promise((res, rej) => loader.load(url, res, undefined, rej));
@@ -24,6 +25,20 @@ const MOVES = {
   aim: ["2H_Ranged_Aiming"], cast: ["Spellcast_Shoot"], spawn: ["Spawn_Ground_Skeletons"], throw: ["Throw"],
 };
 
+// a player's weapon as a model: tint and glow show what it is made of
+export function makeWeapon(w) {
+  const src = weapons[w.model]; if (!src) return null;
+  const g = src.clone();
+  g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); if (w.tint) o.material.color.multiply(new THREE.Color(w.tint)); if (w.glow) o.material.emissive = new THREE.Color(w.glow); } });
+  if (w.scale) g.scale.setScalar(w.scale);
+  return g;
+}
+// put a weapon in a character's right hand (replacing what was there)
+export function holdWeapon(root, w) {
+  const bone = root.userData.model?.getObjectByName("handslot.r"); if (!bone) return;
+  for (const c of [...bone.children]) if (c.userData.playerWeapon) bone.remove(c);
+  const m = makeWeapon(w); if (m) { m.userData.playerWeapon = true; bone.add(m); }
+}
 // a ready-to-use character: root group (faces -z like everything else), mixer and a tiny animation player
 export function makeCharacter(kind, { height = 1.9, weapon, offhand, tint, hide = [] } = {}) {
   const s = src[kind]; if (!s) return null;

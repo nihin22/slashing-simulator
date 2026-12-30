@@ -5,7 +5,7 @@ import { createWorld, ISLAND_R, SIZE, TOMB_TYPES } from "./world.js";
 import { POWERUPS, RARITY, RARITIES, byId, rollPowerup, stats, WEAPONS, ARMORS, POTION, CHESTS, chestDef, oddsText, DIFFICULTY } from "./powerups.js";
 import { MOBS, BOSSES, spawnMob, spawnBoss, updateMobs, updateHazards, clearHazards, makeHazard, mobSnapshot, applyMobSnapshot, updatePuppets, splitSlime, dieAnim } from "./mobs.js";
 import { initAudio, sfx, setListener, setMusic, toggleMusic, volume, setVolume } from "./audio.js";
-import { modelsReady, makeCharacter } from "./models.js";
+import { modelsReady, makeCharacter, makeWeapon, holdWeapon } from "./models.js";
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -81,6 +81,9 @@ const hand = new THREE.Group(); camera.add(hand); hand.scale.setScalar(0.5);
 const handPivot = new THREE.Group(); hand.add(handPivot);
 function buildWeapon() {
   handPivot.clear(); const w = P.weapon;
+  // the real model when it has loaded; it is scaled so the swing reach looks the same for every weapon
+  const model = makeWeapon(w);
+  if (model) { const box = new THREE.Box3().setFromObject(model), len = box.max.y - box.min.y; model.scale.multiplyScalar((w.len + 0.35) / len); model.position.y = -0.1; handPivot.add(model); return; }
   const mat = new THREE.MeshLambertMaterial({ color: w.color, emissive: w.glow || 0x000000, flatShading: true }), grip = new THREE.MeshLambertMaterial({ color: 0x4a2e1a });
   const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, w.axe ? 0.9 : 0.24, 0.06), grip); handle.position.y = w.axe ? 0.3 : 0; handPivot.add(handle);
   if (w.axe) { const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.05), mat); head.position.set(0.16, 0.7, 0); handPivot.add(head); }
@@ -479,7 +482,7 @@ function updateDayNight(dt) {
 }
 
 // ---------------------------------------------------------------- other players: a knight with a name tag
-const KNIGHT_HIDE = ["1H_Sword_Offhand", "Badge_Shield", "Rectangle_Shield", "Spike_Shield", "2H_Sword"];
+const KNIGHT_HIDE = ["1H_Sword_Offhand", "Badge_Shield", "Rectangle_Shield", "Spike_Shield", "2H_Sword", "1H_Sword", "Round_Shield"];
 function nameTag(text) {
   const c = document.createElement("canvas"), g = c.getContext("2d"); g.font = "bold 40px Segoe UI, sans-serif";
   const w = Math.ceil(g.measureText(text).width) + 30; c.width = w; c.height = 60; g.font = "bold 40px Segoe UI, sans-serif";
@@ -491,14 +494,17 @@ function remoteFor(id, name) {
   let mesh = makeCharacter("knight", { height: 1.85, hide: KNIGHT_HIDE });
   if (!mesh) { mesh = new THREE.Group(); const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.2, 0.4), new THREE.MeshLambertMaterial({ color: 0x3b6fb5 })); b.position.y = 0.9; const h = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), new THREE.MeshLambertMaterial({ color: 0xe0b48f })); h.position.y = 1.7; mesh.add(b, h); }
   const tag = nameTag(name || "Ven"); tag.position.y = 2.35; mesh.add(tag); scene.add(mesh);
-  r = G.remotes[id] = { id, name, mesh, pos: new THREE.Vector3(), tpos: new THREE.Vector3(), yaw: 0, tyaw: 0, hp: 100, max: 100, dead: false, sw: 0, at: performance.now(), first: true };
+  r = G.remotes[id] = { wid: "", id, name, mesh, pos: new THREE.Vector3(), tpos: new THREE.Vector3(), yaw: 0, tyaw: 0, hp: 100, max: 100, dead: false, sw: 0, at: performance.now(), first: true };
   return r;
 }
 function removeRemote(id) { const r = G.remotes[id]; if (!r) return; scene.remove(r.mesh); delete G.remotes[id]; }
 const nameOf = (id) => (id === G.myId ? P.name : G.remotes[id]?.name || "En ven");
 function applyRemoteState(id, s) {
   const r = remoteFor(id, s.n);
-  r.tpos.set(s.x, s.y, s.z); r.tyaw = s.yaw; r.hp = s.hp; r.max = s.max; r.at = performance.now();
+  r.aid = s.a; r.tpos.set(s.x, s.y, s.z); r.tyaw = s.yaw; r.hp = s.hp; r.max = s.max; r.at = performance.now();
+  // a shield on the arm once they have bought armour
+  const shield = r.mesh.userData.model?.getObjectByName("Round_Shield"); if (shield) shield.visible = !!s.a && s.a !== "none";
+  if (s.w && s.w !== r.wid) { r.wid = s.w; const w = WEAPONS.find((x) => x.id === s.w); if (w) holdWeapon(r.mesh, w); }
   if (r.first) { r.pos.copy(r.tpos); r.yaw = s.yaw; r.first = false; }
   const a = r.mesh.userData.anim;
   if (s.dead && !r.dead) a?.once("death", { hold: true });
@@ -525,7 +531,7 @@ function broadcast(msg, except) { if (G.mode !== "host") return; for (const [id,
 function sendTo(id, msg) { const c = conns[id]; if (c && c.open) c.send(msg); }
 function sendHost(msg) { if (hostConn && hostConn.open) hostConn.send(msg); }
 function bannerAll(title, sub) { banner(title, sub); broadcast({ t: "ev", e: "banner", title, sub }); }
-function myState() { return { n: P.name, x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), yaw: +P.yaw.toFixed(2), hp: Math.round(P.hp), max: Math.round(S.maxHp), dead: P.dead ? 1 : 0, sw: P.swings }; }
+function myState() { return { n: P.name, x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), yaw: +P.yaw.toFixed(2), hp: Math.round(P.hp), max: Math.round(S.maxHp), dead: P.dead ? 1 : 0, sw: P.swings, w: P.weapon.id, a: P.armor.id }; }
 function startHosting() {
   G.code = makeCode(); peer = new Peer(PREFIX + G.code);
   peer.on("open", () => { G.mode = "host"; toast(`Spillet er åbent for venner. Koden er ${G.code}`, "good"); renderCode(); });
@@ -606,7 +612,7 @@ let netT = 0, allDeadT = 0;
 function netTick(dt) {
   netT -= dt; if (netT > 0) return; netT = 0.1;
   if (G.mode === "host") {
-    const pl = { [G.myId]: myState() }; for (const [id, r] of Object.entries(G.remotes)) pl[id] = { n: r.name, x: +r.tpos.x.toFixed(2), y: +r.tpos.y.toFixed(2), z: +r.tpos.z.toFixed(2), yaw: r.tyaw, hp: r.hp, max: r.max, dead: r.dead ? 1 : 0, sw: r.sw };
+    const pl = { [G.myId]: myState() }; for (const [id, r] of Object.entries(G.remotes)) pl[id] = { n: r.name, x: +r.tpos.x.toFixed(2), y: +r.tpos.y.toFixed(2), z: +r.tpos.z.toFixed(2), yaw: r.tyaw, hp: r.hp, max: r.max, dead: r.dead ? 1 : 0, sw: r.sw, w: r.wid, a: r.aid };
     broadcast({ t: "snap", day: G.day, tod: +G.tod.toFixed(2), night: G.night, mobs: mobSnapshot(G), pl });
     flushHurt();
     // everyone down at once: the run is over
@@ -888,7 +894,7 @@ $("difficulty").value = "normal";
 let menuWorldSeed = seed;
 $("menu-msg").textContent = "Henter figurer...";
 modelsReady.then(() => {
-  $("menu-msg").textContent = "";
+  $("menu-msg").textContent = ""; buildWeapon();
   for (const b of ["b-solo", "b-host", "b-join"]) $(b).disabled = false;
   if (params.get("join")) { $("code").value = params.get("join"); }
 });
@@ -931,4 +937,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-if (location.hash === "#debug") window.__slash = { G, P, keys, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };
+if (location.hash === "#debug") window.__slash = { G, P, keys, WEAPONS, ARMORS, buildWeapon, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };

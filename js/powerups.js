@@ -80,12 +80,12 @@ export function stats(n, weapon, armor) {
 
 // weapons and armour sold by the smiths in the villages
 export const WEAPONS = [
-  { id: "wood", name: "Træsværd", dmg: 10, time: 0.55, range: 2.6, price: 0, color: 0x9b6b3d, len: 1.0, desc: "Det du startede med." },
-  { id: "iron", name: "Jernsværd", dmg: 19, time: 0.52, range: 2.8, price: 120, color: 0xb8bcc4, len: 1.15, desc: "Solidt og stabilt." },
-  { id: "axe", name: "Stridsøkse", dmg: 38, time: 0.85, range: 3.0, price: 350, color: 0x8a8f99, len: 1.2, axe: true, desc: "Langsom, men slår hårdt." },
-  { id: "steel", name: "Stålklinge", dmg: 33, time: 0.42, range: 3.0, price: 800, color: 0xdfe6ee, len: 1.3, desc: "Hurtig og skarp." },
-  { id: "crystal", name: "Krystalsværd", dmg: 60, time: 0.48, range: 3.3, price: 2000, color: 0x8fe3ff, len: 1.45, glow: 0x1a5a77, desc: "Lyser blåt i mørket." },
-  { id: "dragon", name: "Dragedræber", dmg: 110, time: 0.55, range: 3.6, price: 5500, color: 0xff7a2e, len: 1.65, glow: 0x6a1a00, desc: "Lavet af en drages tand." },
+  { id: "wood", name: "Træsværd", dmg: 10, time: 0.55, range: 2.6, price: 0, color: 0x9b6b3d, len: 1.0, model: "sword_1handed", tint: 0xb08050, desc: "Det du startede med." },
+  { id: "iron", name: "Jernsværd", dmg: 19, time: 0.52, range: 2.8, price: 120, color: 0xb8bcc4, len: 1.15, model: "sword_1handed", desc: "Solidt og stabilt." },
+  { id: "axe", name: "Stridsøkse", dmg: 38, time: 0.85, range: 3.0, price: 350, color: 0x8a8f99, len: 1.2, axe: true, model: "axe_2handed", desc: "Langsom, men slår hårdt." },
+  { id: "steel", name: "Stålklinge", dmg: 33, time: 0.42, range: 3.0, price: 800, color: 0xdfe6ee, len: 1.3, model: "sword_2handed", desc: "Hurtig og skarp." },
+  { id: "crystal", name: "Krystalsværd", dmg: 60, time: 0.48, range: 3.3, price: 2000, color: 0x8fe3ff, len: 1.45, glow: 0x1a5a77, model: "sword_2handed_color", tint: 0x9fe9ff, desc: "Lyser blåt i mørket." },
+  { id: "dragon", name: "Dragedræber", dmg: 110, time: 0.55, range: 3.6, price: 5500, color: 0xff7a2e, len: 1.65, glow: 0x6a1a00, model: "sword_2handed_color", tint: 0xff8a50, desc: "Lavet af en drages tand." },
 ];
 export const ARMORS = [
   { id: "none", name: "Ingen rustning", block: 0, hp: 0, price: 0, desc: "Bare dit tøj." },
