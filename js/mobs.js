@@ -29,6 +29,10 @@ export const MOBS = {
   boar: { name: "Vildsvin", hp: 120, dmg: 28, speed: 3.5, coins: 12, r: 0.8, reach: 17, cd: 4.5, wind: 1.0, h: 1.3, aggro: 22, ai: "charge" },
   shaman: { name: "Shaman", hp: 70, dmg: 6, speed: 3.8, coins: 16, r: 0.45, reach: 16, cd: 5, wind: 1.0, h: 1.5, aggro: 22, ai: "shaman" },
   mimic: { name: "Mimic", hp: 260, dmg: 22, speed: 4.6, coins: 30, r: 0.75, reach: 1.7, cd: 1.0, wind: 0.45, h: 1.1, aggro: 40 },
+  sandworm: { name: "Sandorm", hp: 320, dmg: 32, speed: 6.5, coins: 32, r: 1.1, reach: 2.5, cd: 4, wind: 1.1, h: 4.2, aggro: 32, ai: "worm" },
+  bat: { name: "Flagermus", hp: 18, dmg: 7, speed: 7.5, coins: 3, r: 0.35, reach: 1.4, cd: 1.6, wind: 0.5, h: 0.6, aggro: 28, ai: "bat" },
+  bombgob: { name: "Bombenisse", hp: 45, dmg: 26, speed: 4.2, coins: 9, r: 0.45, reach: 18, cd: 3.4, wind: 0.8, h: 1.4, aggro: 22, ai: "ranged", spread: 2.5, arrow: 12, bomb: true },
+  icewitch: { name: "Isheks", hp: 140, dmg: 15, speed: 3.6, coins: 22, r: 0.5, reach: 18, cd: 3.0, wind: 0.8, h: 2.3, aggro: 24, ai: "ranged", spread: 1.6, arrow: 20, ice: true },
   scorpion: { name: "Skorpion", hp: 45, dmg: 12, speed: 5.0, coins: 6, r: 0.65, reach: 1.7, cd: 1.1, wind: 0.5, h: 0.9, aggro: 18 },
   bigslime: { name: "Kæmpeslim", hp: 300, dmg: 18, speed: 3.0, coins: 14, r: 1.3, reach: 2.2, cd: 1.4, wind: 0.45, h: 2.2, aggro: 40, split: true },
 };
@@ -89,6 +93,34 @@ const MESH = {
     const head = ball(0.45, m, 0, 1.85, 0, 9); head.add(ball(0.09, glow(0x0a1a2a), -0.15, 0.05, -0.4, 5), ball(0.09, glow(0x0a1a2a), 0.15, 0.05, -0.4, 5), ball(0.12, glow(0x0a1a2a), 0, -0.18, -0.4, 5));
     const armL = limb(0.14, 0.7, 0.14, m, -0.55, 1.6, 0), armR = limb(0.14, 0.7, 0.14, m, 0.55, 1.6, 0);
     g.add(body, head, armL, armR); g.userData = { body, head, armL, armR, mat: m, float: 0.4 }; return g;
+  },
+  // a giant sand worm: segments, a ring of teeth; it lives under the sand
+  sandworm() {
+    const g = new THREE.Group(), skin = lam(0xc89a5a), dark = lam(0x8a6a3a), tooth = lam(0xf0e8d0);
+    const body = new THREE.Group(); g.add(body);
+    for (let i = 0; i < 6; i++) { const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.75 - i * 0.03, 0.8 - i * 0.03, 0.75, 9), i % 2 ? dark : skin); seg.position.y = 0.37 + i * 0.7; seg.castShadow = true; body.add(seg); }
+    const mouth = new THREE.Group(); mouth.position.y = 4.4; for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; mouth.add(new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.45, 4), tooth).translateX(Math.cos(a) * 0.5).translateZ(Math.sin(a) * 0.5).rotateZ(-Math.cos(a) * 0.6).rotateX(Math.sin(a) * 0.6)); }
+    mouth.add(new THREE.Mesh(new THREE.CircleGeometry(0.45, 10), glow(0x3a0a0a)).rotateX(-Math.PI / 2)); body.add(mouth);
+    g.userData = { body, mat: skin, worm: true }; return g;
+  },
+  // a bat: a little dark body with flapping wings
+  bat() {
+    const g = new THREE.Group(), fur = lam(0x2a2430), wingM = new THREE.MeshLambertMaterial({ color: 0x3a3040, side: THREE.DoubleSide, flatShading: true });
+    const body = ball(0.18, fur, 0, 0.3, 0, 6); body.scale.set(1, 1, 1.3); body.add(ball(0.03, glow(0xff3030), -0.06, 0.06, -0.17, 4), ball(0.03, glow(0xff3030), 0.06, 0.06, -0.17, 4));
+    const wl = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.3), wingM); wl.position.set(-0.3, 0.3, 0); const wr = wl.clone(); wr.position.x = 0.3;
+    g.add(body, wl, wr); g.userData = { body, wl, wr, mat: fur, batWings: true }; return g;
+  },
+  // a goblin with a bag of bombs and one in its hand
+  bombgob() {
+    const g = MESH.goblin(), u = g.userData;
+    u.armR.clear(); u.armR.add(box(0.16, 0.5, 0.16, lam(0x6aa84f), 0, -0.25, 0)); const bomb = ball(0.16, lam(0x1a1a1e), 0, -0.6, 0, 7); bomb.add(ball(0.04, glow(0xffa030), 0, 0.17, 0, 4)); u.armR.add(bomb);
+    u.body.add(box(0.35, 0.35, 0.2, lam(0x6b4a2f), 0, 0, 0.28)); u.bombProp = bomb; return g;
+  },
+  // a frost witch, floating, in pale blue
+  icewitch() {
+    const g = BOSS_MESH.witch(); g.scale.setScalar(0.62); g.userData.mat.color.setHex(0xbfe0ff);
+    g.traverse((o) => { if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === 0x1d1a24) { o.material = o.material.clone(); o.material.color.setHex(0xe8f6ff); } });
+    return g;
   },
   // a wild boar with tusks, built low and heavy for charging
   boar() {
@@ -276,6 +308,9 @@ const arrowG = new THREE.BoxGeometry(0.05, 0.05, 0.8), arrowM = new THREE.MeshBa
 const spearG = new THREE.BoxGeometry(0.07, 0.07, 1.8), spearM = new THREE.MeshBasicMaterial({ color: 0x6b4a2f });
 const beamG = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), beamM = new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const segP = new THREE.Vector3(), segQ = new THREE.Vector3();
+const bombG = new THREE.SphereGeometry(0.4, 8, 6), bombM = lam(0x1a1a1e), iceG = new THREE.ConeGeometry(0.1, 0.9, 5), iceM = new THREE.MeshBasicMaterial({ color: 0xbfefff });
+iceG.rotateX(Math.PI / 2);
+const icePoolM = new THREE.MeshBasicMaterial({ color: 0xbfefff, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
 const laneG = new THREE.PlaneGeometry(1, 1), laneM = new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
 const poolM = new THREE.MeshBasicMaterial({ color: 0xff6a10, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
 function flat(G, geo, mat, x, z, r) { const o = new THREE.Mesh(geo, mat); o.rotation.x = -Math.PI / 2; o.position.set(x, G.world.height(x, z) + 0.12, z); o.scale.setScalar(r); G.scene.add(o); return o; }
@@ -288,11 +323,11 @@ export function makeHazard(G, s) {
   }
   else if (s.kind === "marker") {
     h.t = s.delay; h.ring = flat(G, markG, markM, s.x, s.z, s.radius); h.fill = flat(G, markFillG, markFillM, s.x, s.z, 0.01);
-    if (s.from) { h.rock = new THREE.Mesh(rockG, rockM); h.rock.scale.setScalar(1.1); h.fromV = V(s.from); h.rock.position.copy(h.fromV); G.scene.add(h.rock); }
+    if (s.from) { h.rock = new THREE.Mesh(s.bomb ? bombG : rockG, s.bomb ? bombM : rockM); if (s.bomb) h.rock.add(new THREE.Mesh(new THREE.SphereGeometry(0.08, 4, 3), new THREE.MeshBasicMaterial({ color: 0xffa030 })).translateY(0.42)); h.rock.scale.setScalar(1.1); h.fromV = V(s.from); h.rock.position.copy(h.fromV); G.scene.add(h.rock); }
   } else if (s.kind === "orb") {
     h.pos = V(s.p); h.vel = V(s.v);
-    h.mesh = new THREE.Mesh(s.spear ? spearG : s.arrow ? arrowG : orbG, s.spear ? spearM : s.arrow ? arrowM : orbM); h.mesh.position.copy(h.pos); G.scene.add(h.mesh);
-  } else if (s.kind === "pool") h.mesh = flat(G, markFillG, poolM, s.x, s.z, s.radius);
+    h.mesh = new THREE.Mesh(s.spear ? spearG : s.ice ? iceG : s.arrow ? arrowG : orbG, s.spear ? spearM : s.ice ? iceM : s.arrow ? arrowM : orbM); h.mesh.position.copy(h.pos); G.scene.add(h.mesh);
+  } else if (s.kind === "pool") h.mesh = flat(G, markFillG, s.ice ? icePoolM : poolM, s.x, s.z, s.radius);
   else if (s.kind === "lane") {
     h.mesh = new THREE.Mesh(laneG, laneM.clone()); h.mesh.renderOrder = 3;
     const cx = s.x + s.dx * s.len / 2, cz = s.z + s.dz * s.len / 2; h.mesh.position.set(cx, G.world.height(cx, cz) + 0.3, cz); h.mesh.rotation.set(-Math.PI / 2, 0, Math.atan2(s.dx, s.dz)); h.mesh.scale.set(1.6, s.len, 1); G.scene.add(h.mesh);
@@ -333,7 +368,7 @@ export function updateHazards(G, dt) {
       if (h.rock) { tmp.set(h.x, G.world.height(h.x, h.z) + 0.5, h.z); h.rock.position.lerpVectors(h.fromV, tmp, k); h.rock.position.y += Math.sin(k * Math.PI) * 9; h.rock.rotation.x += dt * 5; }
       if (h.t <= 0) {
         if (alive && Math.hypot(P.x - h.x, P.z - h.z) < h.radius + 0.3 && P.y - G.world.height(P.x, P.z) < 2.2) G.damagePlayer(h.dmg, null, h.name || "Et nedslag");
-        sfx.slam([h.x, h.z]); G.burst(h.x, G.world.height(h.x, h.z) + 0.3, h.z, h.rock ? 0x8d8a84 : 0xff7a2a, 16);
+        sfx.slam([h.x, h.z]); G.burst(h.x, G.world.height(h.x, h.z) + 0.3, h.z, h.bomb ? 0xff8a2a : h.rock ? 0x8d8a84 : 0xff7a2a, h.bomb ? 30 : 16, h.bomb ? 8 : 5);
         if (h.pool) makeHazard(G, { kind: "pool", x: h.x, z: h.z, ...h.pool });
         if (h.shake && Math.hypot(P.x - h.x, P.z - h.z) < 25) G.shake(h.shake);
         done = true;
@@ -375,7 +410,7 @@ export function updateHazards(G, dt) {
       }
     } else if (h.kind === "pool") {
       h.life -= dt; h.mesh.material.opacity = 0.35 + Math.sin(G.time * 8 + h.x) * 0.1;
-      if (alive && onGround && Math.hypot(P.x - h.x, P.z - h.z) < h.radius) G.damagePlayer(h.dps * dt, null, "Ilden", true);
+      if (alive && onGround && Math.hypot(P.x - h.x, P.z - h.z) < h.radius) { if (h.ice) G.player.slowT = 0.3; else G.damagePlayer(h.dps * dt, null, "Ilden", true); }
       done = h.life <= 0;
     }
     if (done) { for (const k of ["mesh", "ring", "fill", "rock"]) if (h[k]) G.scene.remove(h[k]); G.hazards.splice(i, 1); }
@@ -406,6 +441,12 @@ function animate(m, moving, dt) {
   if (u.armL && !wind && !m.boss) { u.armL.rotation.x = u.quad ? -s : -s * 0.8; u.armR.rotation.x = u.quad ? s : s * 0.8; }
   if (wind && u.armR && !m.boss) { u.armR.rotation.x = -2.3; if (!u.quad && u.armL) u.armL.rotation.x = -1.1; }
   if (u.spearProp) { const aim = m.state === "aim"; u.armR.rotation.x = aim ? 2.8 : 0.3; u.armR.rotation.z = aim ? 0.3 : 0; u.spearProp.visible = !(m.atkT > m.def.cd - 0.6 && !aim); }
+  if (u.worm) {
+    const st = m.state, k = st === "surface" ? Math.min(1, (3.2 - m.st) / 0.4) : st === "burrow" ? Math.max(0, m.st / 0.8) : 0;
+    m.mesh.visible = st === "surface" || st === "burrow"; u.body.position.y = -4.4 * (1 - k); u.body.rotation.z = Math.sin(m.t * 2) * 0.12; u.body.rotation.x = Math.cos(m.t * 1.7) * 0.1;
+  }
+  if (u.batWings) { const f = Math.sin(m.t * 18) * 0.9; u.wl.rotation.z = f; u.wr.rotation.z = -f; }
+  if (u.bombProp) u.bombProp.visible = m.atkT < m.def.cd - 0.5;
   if (u.mimic) { const chomp = Math.abs(Math.sin(m.t * (moving ? 6 : 2))); u.lid.rotation.x = -(0.2 + chomp * (m.state === "windup" ? 1.1 : 0.5)); u.body.position.y = 0.35 + (moving ? Math.abs(Math.sin(m.t * 5)) * 0.35 : 0); }
   if (u.stars) { u.stars.visible = m.state === "stunned"; u.stars.rotation.y += dt * 6; if (m.state === "charging") { u.legL.rotation.x = Math.sin(m.t * 3) * 1.2; u.legR.rotation.x = -Math.sin(m.t * 3) * 1.2; } if (m.state === "aimcharge") u.head.rotation.x = 0.3 + Math.sin(m.t * 4) * 0.1; else u.head.rotation.x = 0; }
   if (m.buffT > 0 && m.flash <= 0) for (const mt of u.flashMats || []) if (mt.emissive) mt.emissive.setRGB(0, 0.25 + Math.sin(m.t * 6) * 0.1, 0.05);
@@ -424,6 +465,7 @@ function bossPose(m, u) {
 }
 // reacting to blows: a hit knocks the body back for a moment; an enraged boss pulses red
 function reactPose(G, m, dt) {
+  if (m.mesh.userData.worm && (m.state === "under" || m.state === "rumble") && Math.random() < dt * (m.state === "rumble" ? 40 : 10)) G.burst(m.x + (Math.random() - 0.5), G.world.height(m.x, m.z) + 0.2, m.z + (Math.random() - 0.5), 0xd8b070, 3, m.state === "rumble" ? 5 : 2);
   if (m.stagger > 0) { m.stagger -= dt; const k = Math.sin(Math.min(1, m.stagger / 0.3) * Math.PI) * (m.boss ? 0.05 : 0.35); m.mesh.rotation.x = -k; }
   else if (!m.dying) m.mesh.rotation.x = 0;
   if (m.enraged && m.flash <= 0) for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setRGB(0.35 + Math.sin(G.time * 8) * 0.2, 0.02, 0);
@@ -445,7 +487,7 @@ function finishMesh(G, m, moving, dt) {
   reactPose(G, m, dt);
   if (m.flash > 0) { m.flash -= dt; for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(m.flash > 0 ? 0x993322 : (m.state === "fuse" && Math.sin(G.time * 30) > 0 ? 0x992200 : 0x000000)); }
   else if (m.state === "fuse") for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(Math.sin(G.time * 30) > 0 ? 0xaa2200 : 0);
-  if (m.bar) { m.bar.visible = m.hp < m.maxHp && !m.dying; if (m.bar.visible) { m.bar.quaternion.copy(G.camera.quaternion); m.barFg.scale.x = Math.max(0.001, m.hp / m.maxHp); m.barFg.position.x = -(1 - m.barFg.scale.x) / 2; } }
+  if (m.bar) { m.bar.visible = m.hp < m.maxHp && !m.dying && !m.hidden; if (m.bar.visible) { m.bar.quaternion.copy(G.camera.quaternion); m.barFg.scale.x = Math.max(0.001, m.hp / m.maxHp); m.barFg.position.x = -(1 - m.barFg.scale.x) / 2; } }
   const wasTel = m.tel && m.tel.visible; telegraph(G, m);
   if (wasTel && !m.tel.visible && m.flash <= 0) for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(0);
 }
@@ -482,6 +524,18 @@ export function updateMobs(G, dt) {
     } else if (m.state === "aim") {
       m.st -= dt; if (tgt) face(m, tgt.pos.x, tgt.pos.z, dt, 6);
       if (m.st <= 0) { m.state = "chase"; m.atkT = m.def.cd * (0.8 + Math.random() * 0.4); if (tgt) shoot(G, m, tgt); }
+    } else if (m.state === "rumble") {
+      m.st -= dt; m.hidden = true; m.x += (m.wx - m.x) * Math.min(1, dt * 4); m.z += (m.wz - m.z) * Math.min(1, dt * 4);
+      if (m.st <= 0) { m.state = "surface"; m.st = 3.2; m.hidden = false; m.atkT = m.def.cd; }
+    } else if (m.state === "surface") {
+      m.st -= dt; if (m.st <= 0) { m.state = "burrow"; m.st = 0.8; }
+    } else if (m.state === "burrow") {
+      m.st -= dt; if (m.st <= 0) { m.state = "under"; m.hidden = true; }
+    } else if (m.state === "dive") {
+      m.st -= dt; const k = 1 - Math.max(0, m.st) / 0.9;
+      if (tgt) { moveToward(G, m, tgt.pos.x, tgt.pos.z, m.speed * 1.6, dt); m.hop = 3.2 * (1 - Math.sin(k * Math.PI)) + 0.6 * Math.sin(k * Math.PI); if (!m.dv && k > 0.45 && Math.hypot(tgt.pos.x - m.x, tgt.pos.z - m.z) < 1.6) { m.dv = true; G.hitPlayer(tgt.id, m.dmg, m, m.def.name); } }
+      if (m.st <= 0) { m.state = "chase"; m.atkT = m.def.cd * (0.8 + Math.random() * 0.5); }
+      moving = true;
     } else if (m.state === "aimcharge") {
       m.st -= dt; if (m.st <= 0) { m.state = "charging"; m.st = 1.4; m.hitSet = new Set(); }
     } else if (m.state === "charging") {
@@ -510,6 +564,15 @@ export function updateMobs(G, dt) {
           if (G.world.lineBlocked(m.x, m.y + m.h * 0.75, m.z, tgt.pos.x, tgt.pos.y + 1, tgt.pos.z)) { m.strafeT = 1.2 + Math.random(); m.strafeDir = Math.random() < 0.5 ? 1 : -1; m.atkT = 0.3; }
           else { m.state = "aim"; m.st = m.def.wind; }
         }
+      } else if (ai === "worm") {
+        // under the sand it races towards you; it surfaces right under you after a warning
+        if (m.state === "chase" || m.state === "idle" || !m.state) m.state = "under";
+        if (m.state === "under") { m.hidden = true; if (dist > 1.5) { moveToward(G, m, tgt.pos.x, tgt.pos.z, m.speed, dt); moving = true; } if (dist < 3 && m.atkT <= 0) { m.state = "rumble"; m.st = m.def.wind; hz(G, { kind: "marker", x: tgt.pos.x, z: tgt.pos.z, radius: 3, delay: m.def.wind, dmg: m.dmg, name: "Sandormen", shake: 0.6 }); m.wx = tgt.pos.x; m.wz = tgt.pos.z; } }
+      } else if (ai === "bat") {
+        // circle overhead, then dive
+        m.orb = (m.orb || Math.random() * 6) + dt * 1.6; m.hop = 3.2 + Math.sin(m.t * 3) * 0.3;
+        const ox = tgt.pos.x + Math.cos(m.orb) * 5, oz = tgt.pos.z + Math.sin(m.orb) * 5; moveToward(G, m, ox, oz, m.speed, dt); moving = true;
+        if (m.atkT <= 0 && dist < 9) { m.state = "dive"; m.st = 0.9; m.dv = false; }
       } else if (ai === "charge") {
         if (dist > 7 && dist < m.def.reach && m.atkT <= 0) {
           m.state = "aimcharge"; m.st = m.def.wind; m.cdx = dx / dist; m.cdz = dz / dist;
@@ -570,11 +633,16 @@ export function updateMobs(G, dt) {
 }
 // archers and mages are not very good shots: they aim at where you are, give or take a few metres
 function shoot(G, m, tgt) {
+  if (m.def.bomb) {
+    const ax = tgt.pos.x + (Math.random() - 0.5) * m.def.spread * 2, az = tgt.pos.z + (Math.random() - 0.5) * m.def.spread * 2;
+    hz(G, { kind: "marker", x: ax, z: az, radius: 2.6, delay: 1.2, dmg: m.dmg, from: [m.x, m.y + 1.6, m.z], bomb: true, name: "En bombe", shake: 0.35 }); sfx.swing(); return;
+  }
+  if (m.def.ice && (m.iceTurn = !m.iceTurn)) { hz(G, { kind: "pool", x: tgt.pos.x, z: tgt.pos.z, radius: 3.6, life: 6, dps: 0, ice: true }); sfx.zap([m.x, m.z]); G.burst(tgt.pos.x, tgt.pos.y + 0.3, tgt.pos.z, 0xbfefff, 16, 4); return; }
   const d = m.def, from = [m.x - Math.sin(m.yaw) * 0.5, m.y + m.h * 0.75, m.z - Math.cos(m.yaw) * 0.5];
   const ax = tgt.pos.x + (Math.random() - 0.5) * d.spread * 2, az = tgt.pos.z + (Math.random() - 0.5) * d.spread * 2, ay = tgt.pos.y + 1 + (Math.random() - 0.5) * 1.2;
   const dx = ax - from[0], dy = ay - from[1], dz = az - from[2], dist = Math.hypot(dx, dy, dz) || 1, t = dist / d.arrow;
   const v = [(dx / dist) * d.arrow, (dy / dist) * d.arrow + (d.orb ? 0 : 2 * t), (dz / dist) * d.arrow];
-  hz(G, { kind: "orb", p: from, v, dmg: m.dmg, homing: 0, life: 4, arrow: !d.orb, spear: !!d.spear, name: d.orb ? "En magikugle" : d.spear ? "Et spyd" : "En pil" });
+  hz(G, { kind: "orb", p: from, v, dmg: m.dmg, homing: 0, life: 4, arrow: !d.orb, spear: !!d.spear, ice: !!d.ice, name: d.orb ? "En magikugle" : d.spear ? "Et spyd" : "En pil" });
   startAct(m, d.orb ? "cast" : "shoot");
   if (d.orb) sfx.orb([m.x, m.z]); else sfx.bow([m.x, m.z]);
 }

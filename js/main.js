@@ -245,7 +245,7 @@ function updateFloaters(dt) {
 // ---------------------------------------------------------------- hurting monsters (host) and the player (everyone, their own)
 const tv = new THREE.Vector3();
 G.hurtMob = (m, dmg, opts = {}) => {
-  if (m.dead || m.dying) return;
+  if (m.dead || m.dying || (m.hidden && !opts.dot)) return;
   if (m.def.shield && !m.shieldBroken && opts.from && !opts.dot) {
     const fx = -Math.sin(m.yaw), fz = -Math.cos(m.yaw), ax = opts.from[0] - m.x, az = opts.from[1] - m.z, d = Math.hypot(ax, az) || 1;
     if ((ax * fx + az * fz) / d > 0.2) {
@@ -385,7 +385,7 @@ function updateBolts(dt) {
     for (let k = 0; k < steps && !done; k++) {
       b.pos.addScaledVector(b.vel, dt / steps);
       if (b.pos.y < world.height(b.pos.x, b.pos.z) || world.solidAt(b.pos.x, b.pos.y, b.pos.z)) done = true;
-      for (const m of G.mobs) if (!m.dying && !m.dead && Math.hypot(m.x - b.pos.x, m.z - b.pos.z) < m.r + 0.4 && b.pos.y > m.y - 0.2 && b.pos.y < m.y + m.h + 0.3) { done = true; direct = m; break; }
+      for (const m of G.mobs) if (!m.dying && !m.dead && !m.hidden && m.state !== "under" && Math.hypot(m.x - b.pos.x, m.z - b.pos.z) < m.r + 0.4 && b.pos.y > m.y + (m.hop || 0) - 0.2 && b.pos.y < m.y + (m.hop || 0) + m.h + 0.3) { done = true; direct = m; break; }
     }
     b.mesh.position.copy(b.pos); b.mesh.scale.setScalar(1 + Math.sin(G.time * 30) * 0.2);
     if (done) { if (b.life > 0) burstBolt(b, direct); scene.remove(b.mesh); myBolts.splice(i, 1); }
@@ -413,7 +413,8 @@ function updateArrows(dt) {
       if (a.pos.y < world.height(a.pos.x, a.pos.z) || world.solidAt(a.pos.x, a.pos.y, a.pos.z)) { a.stuck = true; a.life = 6; sfx.thunk([a.pos.x, a.pos.z]); break; }
       for (const m of G.mobs) {
         if (m.dying || m.dead || a.hit.has(m.id)) continue;
-        if (Math.hypot(m.x - a.pos.x, m.z - a.pos.z) < m.r + 0.35 && a.pos.y > m.y - 0.2 && a.pos.y < m.y + m.h + 0.3) {
+        const my = m.y + (m.hop || 0); if (m.hidden || m.state === "under" || m.state === "rumble") continue;
+        if (Math.hypot(m.x - a.pos.x, m.z - a.pos.z) < m.r + 0.35 && a.pos.y > my - 0.2 && a.pos.y < my + m.h + 0.3) {
           a.hit.add(m.id); const crit = Math.random() < S.crit, dmg = a.dmg * (crit ? 2 : 1);
           hitMob(m.id, dmg, { crit }); sfx.hit([m.x, m.z], crit); if (S.lifesteal) P.hp = Math.min(S.maxHp, P.hp + dmg * S.lifesteal);
           G.burst(a.pos.x, a.pos.y, a.pos.z, crit ? 0xffd23a : 0xff5544, 5, 3); a.life = 0; break;
@@ -560,7 +561,8 @@ function swingHits() {
     if (d > reach) continue;
     const dot = d > 0.01 ? (dx * fwd.x + dz * fwd.z) / d : 1;
     if (dot < 0.45 && d > m.r + 0.6) continue;
-    if (P.pos.y - m.y > 2.5 || m.y - P.pos.y > m.h + 1) continue;
+    const my = m.y + (m.hop || 0); if (m.hidden || m.state === "under" || m.state === "rumble") continue;
+    if (P.pos.y - my > 2.5 || my - P.pos.y > m.h + 1) continue;
     hits.push(m);
   }
   if (!hits.length) return;
@@ -788,7 +790,7 @@ function updateSpawning(dt) {
   for (let t = 0; t < 12; t++) {
     const a = Math.random() * 6.28, d = 40 + Math.random() * 25, x = who.x + Math.cos(a) * d, z = who.z + Math.sin(a) * d;
     if (Math.hypot(x, z) > ISLAND_R || !world.onLand(x, z, 0.6, 26) || world.nearVillage(x, z, 6)) continue;
-    spawnMob(G, pickType(), x, z); return;
+    const type = pickType(); if (type === "bat") { for (let k = 0; k < 4; k++) spawnMob(G, "bat", x + Math.random() * 3, z + Math.random() * 3); } else spawnMob(G, type, x, z); return;
   }
 }
 function bossFor(day) { const kinds = ["colossus", "witch", "firetroll"], k = day - 3; return { kind: kinds[k % 3], level: 1 + Math.floor(k / 3) }; }
@@ -1158,7 +1160,8 @@ function updatePlayer(dt) {
   const sprint = controls && keys.shift && mv.lengthSq() > 0 && P.stamina > 1;
   if (sprint) { P.stamina -= 28 * dt; P.staminaT = 0.9; } else { P.staminaT -= dt; if (P.staminaT <= 0) P.stamina = Math.min(S.stamina, P.stamina + 30 * dt); }
   const water = world.height(P.pos.x, P.pos.z) < -0.3;
-  const speed = S.speed * (sprint ? 1.6 : 1) * (water ? 0.55 : 1), acc = P.onGround ? 14 : 4;
+  P.slowT = Math.max(0, (P.slowT || 0) - dt);
+  const speed = S.speed * (sprint ? 1.6 : 1) * (water ? 0.55 : 1) * (P.slowT > 0 ? 0.45 : 1), acc = P.onGround ? 14 : 4;
   if (P.roll > 0) { P.roll -= dt; P.vel.x = P.rollDir.x * 15; P.vel.z = P.rollDir.z * 15; }
   else if (P.dash <= 0) { P.vel.x += (mv.x * speed - P.vel.x) * Math.min(1, acc * dt); P.vel.z += (mv.z * speed - P.vel.z) * Math.min(1, acc * dt); }
   const nx = P.pos.x + P.vel.x * dt, nz = P.pos.z + P.vel.z * dt;
