@@ -22,6 +22,7 @@ export const TOMB_TYPES = {
   bomber: { name: "Sprængskeletter", desc: "Løber hen til dig og eksploderer", color: 0xff6a2a },
   archer: { name: "Skeletbueskytter", desc: "Holder afstand og skyder med pile", color: 0x9be36a },
   bigslime: { name: "Kæmpeslim", desc: "Deler sig i mindre slim, når de dør", color: 0x5fcf5a },
+  construct: { name: "Vogterkonstrukter", desc: "Sigter længe og skyder en laser: gem dig bag træer og sten", color: 0x5fe0ff },
 };
 
 export function createWorld(scene, seed, quality, { scatter = true, theme = WORLDS[0] } = {}) {

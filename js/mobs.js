@@ -23,6 +23,8 @@ export const MOBS = {
   guardian: { name: "Gravvogter", hp: 420, dmg: 24, speed: 4.1, coins: 45, r: 0.9, reach: 2.5, cd: 1.3, wind: 0.55, h: 2.8, aggro: 40, model: { kind: "warrior", weapon: "axe", offhand: "shield" }, heavy: true },
   ghost: { name: "Spøgelse", hp: 170, dmg: 15, speed: 6.0, coins: 32, r: 0.5, reach: 1.7, cd: 0.9, wind: 0.5, h: 2.0, aggro: 40, ai: "ghost" },
   bomber: { name: "Sprængskelet", hp: 90, dmg: 42, speed: 5.4, coins: 28, r: 0.5, reach: 2.2, cd: 1, wind: 1.0, h: 1.6, aggro: 40, ai: "bomber", model: { kind: "minion", tint: 0xff9a8a } },
+  construct: { name: "Vogterkonstrukt", hp: 380, dmg: 30, speed: 2.2, coins: 42, r: 1.0, reach: 28, cd: 5.5, wind: 1.6, h: 2.9, aggro: 30, ai: "laser" },
+  spear: { name: "Spydkaster", hp: 55, dmg: 18, speed: 4.0, coins: 8, r: 0.45, reach: 21, cd: 2.8, wind: 0.9, h: 1.4, aggro: 22, ai: "ranged", spread: 2.2, arrow: 19, spear: true },
   scorpion: { name: "Skorpion", hp: 45, dmg: 12, speed: 5.0, coins: 6, r: 0.65, reach: 1.7, cd: 1.1, wind: 0.5, h: 0.9, aggro: 18 },
   bigslime: { name: "Kæmpeslim", hp: 300, dmg: 18, speed: 3.0, coins: 14, r: 1.3, reach: 2.2, cd: 1.4, wind: 0.45, h: 2.2, aggro: 40, split: true },
 };
@@ -83,6 +85,28 @@ const MESH = {
     const head = ball(0.45, m, 0, 1.85, 0, 9); head.add(ball(0.09, glow(0x0a1a2a), -0.15, 0.05, -0.4, 5), ball(0.09, glow(0x0a1a2a), 0.15, 0.05, -0.4, 5), ball(0.12, glow(0x0a1a2a), 0, -0.18, -0.4, 5));
     const armL = limb(0.14, 0.7, 0.14, m, -0.55, 1.6, 0), armR = limb(0.14, 0.7, 0.14, m, 0.55, 1.6, 0);
     g.add(body, head, armL, armR); g.userData = { body, head, armL, armR, mat: m, float: 0.4 }; return g;
+  },
+  // a floating stone guardian with one great eye and stones circling it
+  construct() {
+    const g = new THREE.Group(), stone = lam(0x8a8478), dark = lam(0x4a4640), rune = glow(0x5fe0ff);
+    const body = new THREE.Group(); body.position.y = 1.5;
+    body.add(box(1.1, 1.0, 0.9, stone, 0, 0, 0), box(1.3, 0.25, 1.0, dark, 0, -0.55, 0), box(0.9, 0.2, 0.7, dark, 0, 0.6, 0));
+    body.add(box(0.12, 0.6, 0.02, rune, -0.35, 0, -0.46), box(0.12, 0.6, 0.02, rune, 0.35, 0, -0.46));
+    const head = new THREE.Group(); head.position.set(0, 1.05, -0.05);
+    head.add(ball(0.5, stone, 0, 0, 0, 7));
+    const eyeM = new THREE.MeshBasicMaterial({ color: 0x5fe0ff }); const eye = ball(0.2, eyeM, 0, 0, -0.42, 8); head.add(eye, box(0.7, 0.12, 0.2, dark, 0, 0.28, -0.32));
+    body.add(head);
+    const ring = new THREE.Group(); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; ring.add(box(0.3, 0.3, 0.3, stone, Math.cos(a) * 1.15, 0, Math.sin(a) * 1.15)); } body.add(ring);
+    const armL = new THREE.Group(), armR = new THREE.Group(); armL.position.set(-0.8, 0.1, 0); armR.position.set(0.8, 0.1, 0);
+    armL.add(box(0.35, 0.8, 0.35, stone, 0, -0.35, 0)); armR.add(box(0.35, 0.8, 0.35, stone, 0, -0.35, 0)); body.add(armL, armR);
+    g.add(body); g.userData = { body, head, armL, armR, eye, eyeM, ring, mat: stone, float: 0.5, construct: true }; return g;
+  },
+  // a goblin with a spear over its shoulder
+  spear() {
+    const g = MESH.goblin(), u = g.userData;
+    u.armR.clear(); u.armR.add(box(0.16, 0.5, 0.16, lam(0x6aa84f), 0, -0.25, 0));
+    const sp = new THREE.Group(); sp.position.set(0, -0.5, 0); sp.add(box(0.05, 1.7, 0.05, lam(0x6b4a2f), 0, 0.3, 0), new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.25, 4), lam(0x9aa0a8)).translateY(1.27)); sp.rotation.x = -1.4; u.armR.add(sp);
+    u.spearProp = sp; return g;
   },
   scorpion() {
     const g = new THREE.Group(), shell = lam(0x8a4a2a), dark = lam(0x4a2614);
@@ -215,6 +239,9 @@ const markG = new THREE.RingGeometry(0.85, 1, 32), markFillG = new THREE.CircleG
 const markM = new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }), markFillM = new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
 const orbG = new THREE.SphereGeometry(0.4, 10, 8), orbM = new THREE.MeshBasicMaterial({ color: 0xc46bff }), rockG = new THREE.DodecahedronGeometry(0.9, 0), rockM = lam(0x8d8a84);
 const arrowG = new THREE.BoxGeometry(0.05, 0.05, 0.8), arrowM = new THREE.MeshBasicMaterial({ color: 0x4a3420 });
+const spearG = new THREE.BoxGeometry(0.07, 0.07, 1.8), spearM = new THREE.MeshBasicMaterial({ color: 0x6b4a2f });
+const beamG = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), beamM = new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const segP = new THREE.Vector3(), segQ = new THREE.Vector3();
 const poolM = new THREE.MeshBasicMaterial({ color: 0xff6a10, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
 function flat(G, geo, mat, x, z, r) { const o = new THREE.Mesh(geo, mat); o.rotation.x = -Math.PI / 2; o.position.set(x, G.world.height(x, z) + 0.12, z); o.scale.setScalar(r); G.scene.add(o); return o; }
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
@@ -229,8 +256,17 @@ export function makeHazard(G, s) {
     if (s.from) { h.rock = new THREE.Mesh(rockG, rockM); h.rock.scale.setScalar(1.1); h.fromV = V(s.from); h.rock.position.copy(h.fromV); G.scene.add(h.rock); }
   } else if (s.kind === "orb") {
     h.pos = V(s.p); h.vel = V(s.v);
-    h.mesh = new THREE.Mesh(s.arrow ? arrowG : orbG, s.arrow ? arrowM : orbM); h.mesh.position.copy(h.pos); G.scene.add(h.mesh);
+    h.mesh = new THREE.Mesh(s.spear ? spearG : s.arrow ? arrowG : orbG, s.spear ? spearM : s.arrow ? arrowM : orbM); h.mesh.position.copy(h.pos); G.scene.add(h.mesh);
   } else if (s.kind === "pool") h.mesh = flat(G, markFillG, poolM, s.x, s.z, s.radius);
+  else if (s.kind === "beam") {
+    // the beam stops at the first tree, rock or wall in its way, so you can hide behind them
+    h.t = 0; h.o = V(s.o); h.dir = V(s.d).normalize(); h.len = 40;
+    const p = h.o.clone();
+    for (let d = 0.5; d < 40; d += 0.4) { p.copy(h.o).addScaledVector(h.dir, d); if (p.y < G.world.height(p.x, p.z) || G.world.solidAt(p.x, p.y, p.z)) { h.len = d; break; } }
+    h.mesh = new THREE.Mesh(beamG, beamM.clone()); h.mesh.renderOrder = 4; G.scene.add(h.mesh);
+    h.mesh.position.copy(h.o).addScaledVector(h.dir, h.len / 2); h.mesh.quaternion.setFromUnitVectors(UP, h.dir); h.mesh.scale.set(0.15, h.len, 0.15);
+    h.end = h.o.clone().addScaledVector(h.dir, h.len);
+  }
   G.hazards.push(h); return h;
 }
 const hz = (G, spec) => G.hz(spec);
@@ -267,7 +303,7 @@ export function updateHazards(G, dt) {
       h.life -= dt;
       if (h.stuck) { done = h.life <= 0; if (done) { for (const k of ["mesh"]) if (h[k]) G.scene.remove(h[k]); G.hazards.splice(i, 1); } continue; }
       if (h.homing) { const tp = G.posOf(h.target) || P; tmp.set(tp.x, tp.y + 1.1, tp.z).sub(h.pos).normalize().multiplyScalar(h.vel.length()); h.vel.lerp(tmp, Math.min(1, h.homing * dt)); }
-      if (h.arrow) h.vel.y -= 4 * dt;
+      if (h.arrow) h.vel.y -= (h.spear ? 7 : 4) * dt;
       // small steps, so a fast arrow on a slow computer cannot skip through a thin trunk
       const steps = Math.max(1, Math.ceil((h.vel.length() * dt) / 0.3));
       for (let k = 0; k < steps; k++) {
@@ -282,6 +318,20 @@ export function updateHazards(G, dt) {
         else { G.burst(h.pos.x, h.pos.y, h.pos.z, 0xc46bff, 6, 3); done = true; }
       }
       if (h.life <= 0) done = true;
+    } else if (h.kind === "beam") {
+      h.t += dt;
+      if (h.t < h.charge) {
+        // aiming: a thin red line that flickers faster and faster
+        const k = h.t / h.charge; h.mesh.scale.x = h.mesh.scale.z = 0.04 + 0.03 * Math.sin(h.t * (20 + k * 60)); h.mesh.material.color.setHex(0xff3a2a); h.mesh.material.opacity = 0.35 + k * 0.4;
+      } else {
+        // firing: a thick, bright beam that burns whoever stands in it
+        if (!h.fired) { h.fired = true; sfx.zap([h.o.x, h.o.z]); G.shake(0.2); }
+        h.mesh.material.color.setHex(0x30c8ff); h.mesh.scale.x = h.mesh.scale.z = 0.32 + Math.sin(h.t * 60) * 0.05; h.mesh.material.opacity = 0.5;
+        if (Math.random() < dt * 30) G.burst(h.end.x, h.end.y, h.end.z, 0x9ff6ff, 2, 4);
+        segP.set(P.x, P.y + 1, P.z).sub(h.o); const along = segP.dot(h.dir);
+        if (alive && along > 0 && along < h.len) { segQ.copy(h.o).addScaledVector(h.dir, along); if (segQ.distanceTo(tmp.set(P.x, P.y + 1, P.z)) < 0.85) G.damagePlayer(h.dps * dt, null, "Laserstrålen", true); }
+        done = h.t > h.charge + h.dur;
+      }
     } else if (h.kind === "pool") {
       h.life -= dt; h.mesh.material.opacity = 0.35 + Math.sin(G.time * 8 + h.x) * 0.1;
       if (alive && onGround && Math.hypot(P.x - h.x, P.z - h.z) < h.radius) G.damagePlayer(h.dps * dt, null, "Ilden", true);
@@ -314,6 +364,8 @@ function animate(m, moving, dt) {
   if (u.legL) { u.legL.rotation.x = s; u.legR.rotation.x = -s; }
   if (u.armL && !wind && !m.boss) { u.armL.rotation.x = u.quad ? -s : -s * 0.8; u.armR.rotation.x = u.quad ? s : s * 0.8; }
   if (wind && u.armR && !m.boss) { u.armR.rotation.x = -2.3; if (!u.quad && u.armL) u.armL.rotation.x = -1.1; }
+  if (u.spearProp) { const aim = m.state === "aim"; u.armR.rotation.x = aim ? 2.8 : 0.3; u.armR.rotation.z = aim ? 0.3 : 0; u.spearProp.visible = !(m.atkT > m.def.cd - 0.6 && !aim); }
+  if (u.construct) { u.ring.rotation.y += dt * (m.state === "charge" ? 6 : 1.2); u.eyeM.color.setHex(m.state === "charge" ? (Math.sin(m.t * 30) > 0 ? 0xff3a2a : 0xffb0a0) : 0x5fe0ff); u.head.rotation.x = m.state === "charge" ? 0.15 : 0; }
   if (u.slime) { const k = Math.abs(Math.sin(m.t * 0.8)); u.body.position.y = 0.55 + k * (moving ? 0.5 : 0.1); u.body.scale.set(1 + (1 - k) * 0.15, (wind ? 0.6 : 0.85) - (1 - k) * 0.15, 1 + (1 - k) * 0.15); }
   if (u.float) m.mesh.position.y += u.float + Math.sin(m.t * 0.6) * 0.3;
   if (m.boss) bossPose(m, u);
@@ -386,6 +438,8 @@ export function updateMobs(G, dt) {
     } else if (m.state === "aim") {
       m.st -= dt; if (tgt) face(m, tgt.pos.x, tgt.pos.z, dt, 6);
       if (m.st <= 0) { m.state = "chase"; m.atkT = m.def.cd * (0.8 + Math.random() * 0.4); if (tgt) shoot(G, m, tgt); }
+    } else if (m.state === "charge") {
+      m.st -= dt; if (m.st <= 0) m.state = "chase";
     } else if (m.state === "fuse") {
       m.st -= dt; m.mesh.scale.setScalar(1 + (1 - m.st / m.def.wind) * 0.25);
       if (m.st <= 0) { G.burst(m.x, m.y + 1, m.z, 0xff7a2a, 30, 9); G.killMob(m, { exploded: true }); continue; }
@@ -400,6 +454,14 @@ export function updateMobs(G, dt) {
         else if (m.atkT <= 0 && dist < m.def.reach) {
           if (G.world.lineBlocked(m.x, m.y + m.h * 0.75, m.z, tgt.pos.x, tgt.pos.y + 1, tgt.pos.z)) { m.strafeT = 1.2 + Math.random(); m.strafeDir = Math.random() < 0.5 ? 1 : -1; m.atkT = 0.3; }
           else { m.state = "aim"; m.st = m.def.wind; }
+        }
+      } else if (ai === "laser") {
+        if (dist > 22) { moveToward(G, m, tgt.pos.x, tgt.pos.z, m.speed, dt); moving = true; }
+        else if (dist < 9) { moveToward(G, m, m.x - dx, m.z - dz, m.speed, dt); moving = true; }
+        if (m.atkT <= 0 && dist < m.def.reach && !G.world.lineBlocked(m.x, m.y + 2.6, m.z, tgt.pos.x, tgt.pos.y + 1, tgt.pos.z)) {
+          const o = [m.x - Math.sin(m.yaw) * 0.6, m.y + 2.6, m.z - Math.cos(m.yaw) * 0.6], d = [tgt.pos.x - o[0], tgt.pos.y + 1 - o[1], tgt.pos.z - o[2]];
+          hz(G, { kind: "beam", o, d, charge: m.def.wind, dur: 1.3, dps: m.dmg * 1.6 });
+          m.state = "charge"; m.st = m.def.wind + 1.3; m.atkT = m.def.cd; sfx.orb([m.x, m.z]);
         }
       } else if (ai === "bomber" && dist < m.def.reach + m.r) {
         m.state = "fuse"; m.st = m.def.wind; sfx.fire([m.x, m.z]);
@@ -443,7 +505,7 @@ function shoot(G, m, tgt) {
   const ax = tgt.pos.x + (Math.random() - 0.5) * d.spread * 2, az = tgt.pos.z + (Math.random() - 0.5) * d.spread * 2, ay = tgt.pos.y + 1 + (Math.random() - 0.5) * 1.2;
   const dx = ax - from[0], dy = ay - from[1], dz = az - from[2], dist = Math.hypot(dx, dy, dz) || 1, t = dist / d.arrow;
   const v = [(dx / dist) * d.arrow, (dy / dist) * d.arrow + (d.orb ? 0 : 2 * t), (dz / dist) * d.arrow];
-  hz(G, { kind: "orb", p: from, v, dmg: m.dmg, homing: 0, life: 4, arrow: !d.orb, name: d.orb ? "En magikugle" : "En pil" });
+  hz(G, { kind: "orb", p: from, v, dmg: m.dmg, homing: 0, life: 4, arrow: !d.orb, spear: !!d.spear, name: d.orb ? "En magikugle" : d.spear ? "Et spyd" : "En pil" });
   startAct(m, d.orb ? "cast" : "shoot");
   if (d.orb) sfx.orb([m.x, m.z]); else sfx.bow([m.x, m.z]);
 }
