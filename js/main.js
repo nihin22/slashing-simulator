@@ -8,6 +8,7 @@ import { initAudio, sfx, setListener, setMusic, toggleMusic, volume, setVolume }
 import { modelsReady, makeCharacter, makeWeapon, holdWeapon, prop } from "./models.js";
 import { WORLDS, unlockedWorlds, unlockWorld } from "./worlds.js";
 import { createEnvironment } from "./env.js";
+import { createVillage } from "./village.js";
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -330,6 +331,7 @@ function onKill(ev) {
   if (ev.b) { G.stats.bosses++; sfx.victory(); clearHazards(G); }
 }
 G.hitPlayer = (id, dmg, src, name, cont) => {
+  if (typeof id === "string" && id.startsWith("guard:")) { if (G.village) G.village.hurt(Number(id.slice(6)), cont ? dmg : dmg); return; }
   if (id === G.myId) return G.damagePlayer(dmg, src, name, cont);
   if (cont) { pendingHurt[id] = (pendingHurt[id] || 0) + dmg; pendingName[id] = name; return; }
   sendTo(id, { t: "ev", e: "hurt", d: dmg, src: src ? src.id : 0, n: name });
@@ -337,7 +339,7 @@ G.hitPlayer = (id, dmg, src, name, cont) => {
 const pendingHurt = {}, pendingName = {};
 function flushHurt() { for (const id of Object.keys(pendingHurt)) { if (pendingHurt[id] > 0.5) { sendTo(id, { t: "ev", e: "hurt", d: pendingHurt[id], src: 0, n: pendingName[id], c: 1 }); pendingHurt[id] = 0; } } }
 G.damagePlayer = (amount, src, name, continuous) => {
-  if (P.dead || !G.started) return;
+  if (P.dead || !G.started || (G.creative && cheats.god)) return;
   if (!continuous && P.iframe > 0) return;
   amount *= S.armor; P.hp -= amount;
   if (!continuous) {
@@ -800,6 +802,57 @@ function onAdd(ev) {
   for (const c of ev.chests) if (!world.chests.some((x) => x.id === c.id)) { const ch = world.addChest(c.x, c.z, c.tier, c.id); ch.mimic = !!c.mm; }
   for (const t of ev.tombs) if (!world.tombs.some((x) => x.id === t.id)) { const tt = world.addTomb(t.x, t.z, t.type, t.id); if (t.used) onTomb({ id: t.id, by: "" }); void tt; }
 }
+// ---------------------------------------------------------------- creative mode: give yourself anything, spawn and remove monsters, bend the rules
+const cheats = { god: true, stamina: true, noSpawn: false };
+function openCreative() { if (!G.creative) return; $("creative").hidden = false; setPaused(); document.exitPointerLock(); renderCreative(); }
+function closeCreative() { $("creative").hidden = true; setPaused(); lockAgain(); }
+function crButton(text, onclick, cls) { const b = document.createElement("button"); b.textContent = text; b.onclick = () => { onclick(); renderCreative(); }; if (cls) b.className = cls; return b; }
+function crSection(title) { const sec = document.createElement("div"); sec.className = "cr-sec"; const h = document.createElement("h3"); h.textContent = title; const row = document.createElement("div"); row.className = "cr-row"; sec.append(h, row); $("creative-body").appendChild(sec); return row; }
+function spawnNear(fn) { const a = P.yaw, x = P.pos.x - Math.sin(a) * 9, z = P.pos.z - Math.cos(a) * 9; return fn(x, z); }
+function removeMob(m) { if (!m) return; if (G.isHost) { m.dead = true; scene.remove(m.mesh); G.mobs.splice(G.mobs.indexOf(m), 1); } }
+function renderCreative() {
+  const body = $("creative-body"); body.textContent = "";
+  $("creative-coins").textContent = `${P.coins} mønter · ${Object.values(P.n).reduce((a, b) => a + b, 0)} power-ups · ${G.mobs.filter((m) => !m.dying).length} monstre`;
+  let r = crSection("Regler");
+  r.append(crButton(`Udødelig: ${cheats.god ? "til" : "fra"}`, () => { cheats.god = !cheats.god; }, cheats.god ? "primary" : ""),
+    crButton(`Uendelig udholdenhed: ${cheats.stamina ? "til" : "fra"}`, () => { cheats.stamina = !cheats.stamina; }, cheats.stamina ? "primary" : ""),
+    crButton(`Nye monstre: ${cheats.noSpawn ? "fra" : "til"}`, () => { cheats.noSpawn = !cheats.noSpawn; }, cheats.noSpawn ? "primary" : ""),
+    crButton("Fuldt liv", () => { P.hp = S.maxHp; if (P.dead) revive(); }));
+  r = crSection("Mønter og eliksir");
+  r.append(crButton("+1.000 mønter", () => { P.coins += 1000; }), crButton("+10.000 mønter", () => { P.coins += 10000; }), crButton("+5 livseliksir", () => { P.potions += 5; }));
+  r = crSection("Nærkampsvåben");
+  for (const w of WEAPONS) r.append(crButton(w.name, () => { P.owned[w.id] = true; P.weapon = w; P.slot = "melee"; restat(); buildWeapon(); }, P.weapon.id === w.id ? "primary" : ""));
+  r = crSection("Afstandsvåben");
+  for (const w of RANGED) r.append(crButton(w.name, () => { P.ownedRanged[w.id] = true; P.ranged = w; P.slot = "ranged"; buildWeapon(); }, P.ranged && P.ranged.id === w.id ? "primary" : ""));
+  r = crSection("Rustning og følgesvend");
+  for (const a of ARMORS) r.append(crButton(a.name, () => { P.ownedArmor[a.id] = true; P.armor = a; restat(); }, P.armor.id === a.id ? "primary" : ""));
+  for (const c of PETS) r.append(crButton(c.name, () => { P.ownedPets[c.id] = true; setPet(c.id); }, P.pet === c.id ? "primary" : ""));
+  r = crSection("Power-ups");
+  r.append(crButton("Nulstil alle", () => { P.n = {}; restat(); renderPowerups(); }));
+  for (const p of POWERUPS) {
+    const wrap = document.createElement("div"); wrap.className = "cr-pw"; const lab = document.createElement("span"); lab.textContent = `${p.name} (${P.n[p.id] || 0})`; lab.style.color = RARITY[p.rarity].color; lab.title = p.desc;
+    wrap.append(lab, crButton("+1", () => grantPowerup(p, null)), crButton("+10", () => { for (let i = 0; i < 10; i++) { P.n[p.id] = (P.n[p.id] || 0) + 1; } restat(); renderPowerups(); }), crButton("-1", () => { if (P.n[p.id]) { P.n[p.id]--; restat(); renderPowerups(); } }));
+    r.append(wrap);
+  }
+  if (G.isHost) {
+    r = crSection("Kald monstre frem (9 m foran dig)");
+    for (const [type, def] of Object.entries(MOBS)) { const look = G.theme.looks[type]; r.append(crButton((look && look.name) || def.name, () => spawnNear((x, z) => { const m = spawnMob(G, type, x, z); m.aggro = true; }))); }
+    r = crSection("Kald bosser frem");
+    for (const kind of Object.keys(BOSSES)) for (const lvl of [1, 3]) r.append(crButton(`${bossName(kind)}${lvl > 1 ? ` (niveau ${lvl})` : ""}`, () => spawnNear((x, z) => spawnBoss(G, kind, lvl, x, z))));
+    r = crSection("Fjern monstre");
+    r.append(crButton("Fjern det nærmeste", () => { let best = null, bd = 1e9; for (const m of G.mobs) { if (m.dying) continue; const d = Math.hypot(m.x - P.pos.x, m.z - P.pos.z); if (d < bd) { bd = d; best = m; } } removeMob(best); }),
+      crButton("Fjern alle", () => { for (const m of [...G.mobs]) removeMob(m); clearHazards(G); broadcast({ t: "ev", e: "clearhz" }); }),
+      crButton("Fjern alle bosser", () => { for (const m of G.mobs.filter((x) => x.boss)) removeMob(m); }));
+    r = crSection("Tid og verden");
+    r.append(crButton(G.night ? "Gør det til dag" : "Gør det til nat", () => { if (G.night) { G.tod = CYCLE - 0.05; } else { G.tod = DAY_LEN - 0.05; } }),
+      crButton("Spring en dag frem", () => { G.tod = CYCLE - 0.05; }),
+      crButton("Giv de tre bosshjerter", () => { G.hearts.got = ["colossus", "witch", "firetroll"]; toast("Du har alle tre hjerter. Gå til fyrtårnet.", "good"); }),
+      crButton("Gå til fyrtårnet", () => { const L = world.lighthouse; P.pos.set(L.x, world.height(L.x, L.z + 6), L.z + 6); }),
+      crButton("Gå til landsbyen", () => { const v = world.villages[0]; P.pos.set(v.x, v.y, v.z + 4); }));
+    if (WORLDS[G.worldIdx + 1]) r.append(crButton(`Rejs til ${WORLDS[G.worldIdx + 1].name}`, () => { closeCreative(); hostTravel(); }));
+  }
+}
+$("b-creative-close").onclick = closeCreative;
 function grantPowerup(p, chest) {
   P.n[p.id] = (P.n[p.id] || 0) + 1; restat();
   sfx.powerup(p.rarity); showCard(p);
@@ -829,6 +882,7 @@ function pickType() {
 }
 const bossName = (kind) => (G.theme.bosses[kind] && G.theme.bosses[kind].name) || BOSSES[kind].name;
 function updateSpawning(dt) {
+  if (G.creative && cheats.noSpawn) return;
   spawnT -= dt; if (spawnT > 0) return; spawnT = G.night ? 0.7 : 1.2;
   const alive = G.targets().filter((t) => t.alive); if (!alive.length) return;
   const cap = Math.min(G.blood ? 90 : 55, (G.night ? 14 + G.day * 4 : 8 + G.day * 2) * (0.6 + 0.4 * alive.length) * (G.blood ? 2 : 1)), normal = G.mobs.filter((m) => !m.boss && !m.elite && !m.dying).length;
@@ -1005,6 +1059,7 @@ function updateRemotes(dt) {
 const PREFIX = "slashsim-v1-";
 let peer = null, hostConn = null; const conns = {};
 function makeCode() { const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let s = ""; for (let i = 0; i < 5; i++) s += a[Math.floor(Math.random() * a.length)]; return s; }
+G.broadcast = (msg) => broadcast(msg);
 function broadcast(msg, except) { if (G.mode !== "host") return; for (const [id, c] of Object.entries(conns)) if (id !== except && c.open) c.send(msg); }
 function sendTo(id, msg) { const c = conns[id]; if (c && c.open) c.send(msg); }
 function sendHost(msg) { if (hostConn && hostConn.open) hostConn.send(msg); }
@@ -1072,6 +1127,7 @@ function onEvent(d) {
     case "kill": onKill(d); break;
     case "hz": makeHazard(G, d.h); break;
     case "clearhz": clearHazards(G); break;
+    case "guard": if (G.village) G.village.onEvent(d); break;
     case "chest": onChest(d); break;
     case "mimic": onMimic(d); break;
     case "tomb": onTomb(d); break;
@@ -1113,11 +1169,12 @@ function renderCode() {
 // ---------------------------------------------------------------- input
 const keys = {};
 let locked = false, tabOpen = false;
-const anyModal = () => !$("relics").hidden || !$("shop").hidden || !$("settings").hidden || !$("powers-panel").hidden || !$("pause").hidden;
+const anyModal = () => !$("creative").hidden || !$("relics").hidden || !$("shop").hidden || !$("settings").hidden || !$("powers-panel").hidden || !$("pause").hidden;
 addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase(); if (k === "tab") { e.preventDefault(); if (G.started && !tabOpen) { tabOpen = true; openPowers(); } return; }
   keys[k] = true; if (e.repeat || !G.started) return;
   if (k === "escape" && !$("shop").hidden) closeShop();
+  if ((k === "escape" || k === "k") && !$("creative").hidden) { closeCreative(); return; }
   if (P.dead || anyModal()) return;
   if (k === "e") interact();
   if (k === "m") { const on = toggleMusic(); toast(on ? "Musik til" : "Musik fra"); }
@@ -1125,6 +1182,7 @@ addEventListener("keydown", (e) => {
   if (k === " ") jump();
   if (k === "f") tryRoll();
   if (k === "g") placePing();
+  if (k === "k" && G.creative) openCreative();
   if (k === "v") { settings.view = settings.view === "third" ? "first" : "third"; saveSettings(); toast(settings.view === "third" ? "Tredjeperson" : "Førsteperson"); }
   if (k === "1" && P.slot !== "melee") { P.slot = "melee"; P.charging = false; buildWeapon(); }
   if (k === "2") { if (!P.ranged) toast("Du har intet afstandsvåben endnu. Køb en bue, armbrøst eller tryllestav hos smeden.", "bad"); else if (P.slot !== "ranged") { P.slot = "ranged"; P.charging = false; buildWeapon(); } }
@@ -1164,6 +1222,7 @@ function openPause() { $("pause").hidden = false; pausedFrom = "pause"; setPause
 function closePause() { $("pause").hidden = true; pausedFrom = ""; setPaused(); lockAgain(); }
 $("b-resume").onclick = closePause;
 $("b-p-settings").onclick = () => { $("pause").hidden = true; openSettings("pause"); };
+$("b-p-creative").onclick = () => { $("pause").hidden = true; openCreative(); };
 $("b-p-powers").onclick = () => { $("pause").hidden = true; pausedFrom = "panel"; openPowers(); };
 function openPowers() { renderPowerups(); $("powers-panel").hidden = false; setPaused(); }
 function closePowers() { $("powers-panel").hidden = true; setPaused(); if (pausedFrom === "panel") { pausedFrom = ""; openPause(); } }
@@ -1335,7 +1394,7 @@ function updateHUD(dt) {
   $("hp-fill").style.width = (clamp(P.hp / S.maxHp, 0, 1) * 100) + "%"; txt("hp-text", `${Math.ceil(Math.max(0, P.hp))} / ${Math.round(S.maxHp)}`);
   $("st-fill").style.width = (clamp(P.stamina / S.stamina, 0, 1) * 100) + "%";
   txt("coins", `${P.coins} mønter`); txt("slot", `${P.slot === "ranged" && P.ranged ? P.ranged.name : P.weapon.name}${P.ranged ? " (1/2 skifter)" : ""}${P.slot === "melee" ? " · Hold venstreklik: overhåndsslag" : ""} · Højreklik: ${specialName()} ${P.specialCd > 0 ? `(${Math.ceil(P.specialCd)} s)` : "klar"}`); txt("potions", P.potions ? `${P.potions} eliksir (Q)` : "");
-  txt("day", `Dag ${G.day}`); txt("goal", G.hearts.lit ? `Mål: besejr ${bossName("warden")}` : `Mål: bosshjerter ${G.hearts.got.length}/3, så fyrtårnet`); txt("clock", G.night ? `Morgen om ${fmt(CYCLE - G.tod)}` : `Nat om ${fmt(DAY_LEN - G.tod)}`);
+  txt("day", `Dag ${G.day}${G.creative ? " · KREATIV (K)" : ""}`); if (G.creative && cheats.stamina) P.stamina = S.stamina; txt("goal", G.hearts.lit ? `Mål: besejr ${bossName("warden")}` : `Mål: bosshjerter ${G.hearts.got.length}/3, så fyrtårnet`); txt("clock", G.night ? `Morgen om ${fmt(CYCLE - G.tod)}` : `Nat om ${fmt(DAY_LEN - G.tod)}`);
   $("clock").className = G.night ? "night" : "";
   const it = nearestInteract();
   let pr = "";
@@ -1399,7 +1458,7 @@ function gameOver(by) {
 }
 let dustGiven = false;
 function giveDust(won) {
-  if (dustGiven) return 0; dustGiven = true;
+  if (dustGiven || G.creative) return 0; dustGiven = true;
   const d = Math.round((G.day * 4 + G.stats.bosses * 15 + G.stats.kills / 10 + (won ? 120 : 0)) * G.theme.mult);
   relics.dust += d; saveRelics(); return d;
 }
@@ -1416,23 +1475,23 @@ $("b-travel").onclick = () => { if (!$("b-travel").hidden && G.hearts.lit) hostT
 function buildWorld(scatter) {
   if (world) return;
   world = G.world = createWorld(scene, seed, QUALITY, { scatter, theme: G.theme });
-  world.spawnApples(Math.round(260 * G.diff.apples)); makeEnv();
+  world.spawnApples(Math.round(260 * G.diff.apples)); makeEnv(); G.village = createVillage(G, world, scene);
 }
 function beginPlay() {
   initAudio(); G.started = true; G.paused = false; $("menu").hidden = true; $("hud").hidden = false;
   const v = world.villages[0]; P.pos.set(v.x, v.y, v.z + 4); P.yaw = Math.PI;
-  P.coins += 30 * rl("purse"); restat(); P.hp = S.maxHp;
+  if (!G.creative) P.coins += 30 * rl("purse"); restat(); P.hp = S.maxHp; $("b-p-creative").hidden = !G.creative;
   renderPowerups(); renderCode(); canvas.requestPointerLock();
 }
 function readMenu() {
   P.name = ($("name").value.trim() || "Spiller").slice(0, 16);
   try { localStorage.setItem("slash.name", P.name); } catch (e) {}
-  G.diffKey = $("difficulty").value; G.diff = DIFFICULTY[G.diffKey];
+  G.diffKey = $("difficulty").value; G.diff = DIFFICULTY[G.diffKey]; G.creative = $("mode").value === "creative";
 }
 function startGame(withFriends) {
   readMenu(); initAudio();
   if (withFriends) { if (typeof Peer === "undefined") { toast("Multiplayer kunne ikke indlæses. Du spiller alene.", "bad"); } else startHosting(); }
-  G.tod = 25; beginPlay();
+  G.tod = 25; beginPlay(); if (G.creative) setTimeout(() => toast("Kreativ tilstand: tryk K for at give dig selv våben, power-ups og kalde monstre frem.", "good"), 1500);
   banner("Dag 1", withFriends ? "Giv dine venner koden til højre. Målet: tre bosshjerter i fyrtårnet." : "Bliv stærk nok til bosserne. Deres tre hjerter tænder fyrtårnet, og så kan du slippe væk.");
 }
 $("b-solo").onclick = () => startGame(false);
@@ -1449,6 +1508,7 @@ $("difficulty").value = "normal";
   const sel = $("world"), open = unlockedWorlds();
   WORLDS.forEach((w, i) => { const o = new Option(i < open ? `${w.name}: ${w.desc}` : `${w.name} (låst: vind ${WORLDS[i - 1].name} først)`, String(i)); o.disabled = i >= open; sel.add(o); });
   sel.value = String(open - 1); setTheme(open - 1);
+  $("mode").onchange = () => { const cr = $("mode").value === "creative"; [...sel.options].forEach((o, i) => { o.disabled = !cr && i >= open; o.textContent = i < open || cr ? `${WORLDS[i].name}: ${WORLDS[i].desc}` : `${WORLDS[i].name} (låst: vind ${WORLDS[i - 1].name} først)`; }); if (!cr && Number(sel.value) >= open) { sel.value = String(open - 1); sel.onchange(); } };
   sel.onchange = () => { setTheme(Number(sel.value)); swapWorldTo(-1); menuWorldSeed = seed = Math.floor(Math.random() * 1e9); buildWorldForMenu(); };
 }
 // the island behind the menu (a guest swaps it for the host's island when they join)
@@ -1459,7 +1519,7 @@ modelsReady.then(() => {
   for (const b of ["b-solo", "b-host", "b-join"]) $(b).disabled = false;
   if (params.get("join")) { $("code").value = params.get("join"); }
 });
-function buildWorldForMenu() { world = G.world = createWorld(scene, menuWorldSeed, QUALITY, { scatter: true, theme: G.theme }); world.spawnApples(Math.round(260 * G.diff.apples)); makeEnv(); }
+function buildWorldForMenu() { world = G.world = createWorld(scene, menuWorldSeed, QUALITY, { scatter: true, theme: G.theme }); world.spawnApples(Math.round(260 * G.diff.apples)); makeEnv(); G.village = createVillage(G, world, scene); }
 // a guest needs the host's island instead of the menu one
 function swapWorldTo(newSeed) {
   if (world && world.seed === newSeed) return;
@@ -1487,6 +1547,7 @@ function frame(now) {
     G.time += dt;
     updateSpecial(dt); updatePlayer(dt); updateArrows(dt); updateBolts(dt); updatePet(dt); updatePings(dt); updateDayNight(dt);
     if (G.isHost) { updateSpawning(dt); updateMobs(G, dt); } else updatePuppets(G, dt);
+    if (G.village) G.village.update(dt, camera.position);
     updateHazards(G, dt); updateCoins(dt); updateApples(); if (online()) updateRevive(dt); updateChests(dt); updateRemotes(dt);
     for (let i = bolts.length - 1; i >= 0; i--) { bolts[i].t -= dt; if (bolts[i].t <= 0) { scene.remove(bolts[i].line); bolts.splice(i, 1); } }
     setListener(P.pos.x, P.pos.z, P.yaw);
@@ -1498,4 +1559,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-if (location.hash === "#debug") window.__slash = { G, P, keys, makeCharacter, holdWeapon, hostTravel, win, RANGED, releaseCharge, heavyAttack, WEAPONS, ARMORS, myBolts, buildWeapon, special, tryRoll, hostNight, myArrows, setPet, hostMerchant, placePing, get merchant() { return merchant; }, get pet() { return pet; }, relics, renderRelics, openMerchant, pings, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };
+if (location.hash === "#debug") window.__slash = { G, P, keys, cheats, openCreative, renderCreative, makeCharacter, holdWeapon, hostTravel, win, RANGED, releaseCharge, heavyAttack, WEAPONS, ARMORS, myBolts, buildWeapon, special, tryRoll, hostNight, myArrows, setPet, hostMerchant, placePing, get merchant() { return merchant; }, get pet() { return pet; }, relics, renderRelics, openMerchant, pings, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };

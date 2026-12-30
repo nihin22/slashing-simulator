@@ -5,7 +5,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { makeFigure, buildWeapon } from "./figures.js";
 
-const CHAR_FILES = { minion: "skeleton_minion", warrior: "skeleton_warrior", rogue: "skeleton_rogue", mage: "skeleton_mage", knight: "knight" };
+const CHAR_FILES = { minion: "skeleton_minion", warrior: "skeleton_warrior", rogue: "skeleton_rogue", mage: "skeleton_mage", knight: "knight", hbarb: "barbarian", hmage: "mage", hhood: "rogue_hooded", hrogue: "rogue" };
 const WEAPON_FILES = { blade: "Skeleton_Blade", axe: "Skeleton_Axe", crossbow: "Skeleton_Crossbow", shield: "Skeleton_Shield_Small_A", staff_skel: "Skeleton_Staff",
   sword_1handed: "sword_1handed", sword_2handed: "sword_2handed", sword_2handed_color: "sword_2handed_color", axe_1handed: "axe_1handed", axe_2handed: "axe_2handed", dagger: "dagger",
   crossbow_1handed: "crossbow_1handed", crossbow_2handed: "crossbow_2handed", wand: "wand", staff: "staff" };
@@ -21,6 +21,8 @@ const PROP_FILES = {
   skull: "halloween/skull.gltf", ribcage: "halloween/ribcage.gltf", bone_A: "halloween/bone_A.gltf", candles: "halloween/candle_triple.gltf", crypt: "halloween/crypt.gltf", grave_dirt: "halloween/floor_dirt_grave.gltf",
   chest: "dungeon/chest.glb", chest_gold: "dungeon/chest_gold.glb", coin: "dungeon/coin.gltf.glb", torch: "dungeon/torch_lit.gltf.glb", keg: "dungeon/keg.gltf.glb", crates_stacked: "dungeon/crates_stacked.gltf.glb", barrels: "dungeon/barrel_small_stack.gltf.glb", banner_red: "dungeon/banner_red.gltf.glb", sword_shield: "dungeon/sword_shield.gltf.glb",
 };
+// monsters from Quaternius (CC0), same chunky low-poly style
+const QUAT = ["goblin", "slime", "wolf", "giant", "yeti", "bull", "mimic", "orc_enemy", "tribal", "wizard", "demon", "bat", "ghost", "goleling", "dragon", "spider", "cactus", "mushroom"];
 for (const c of ["red", "blue", "yellow"]) for (const n of ["home_A", "home_B", "blacksmith", "well", "tavern", "market", "windmill", "tower_A"]) PROP_FILES[`${n}_${c}`] = `medieval/building_${n}_${c}.gltf`;
 
 const src = {}, weapons = {}, props = {};
@@ -33,6 +35,10 @@ export const modelsReady = Promise.all([
     g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
     const box = new THREE.Box3().setFromObject(g.scene); src[k] = { scene: g.scene, clips: g.animations, height: box.max.y - box.min.y };
   })),
+  ...QUAT.map((k) => load(`./assets/quaternius/${k}.glb`).then((g) => {
+    g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+    g.scene.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(g.scene); src["q_" + k] = { scene: g.scene, clips: g.animations, height: box.max.y - box.min.y, quat: true }; props["q_" + k] = g.scene;
+  }).catch(() => console.warn("missing monster", k))),
   ...Object.entries(WEAPON_FILES).map(([k, f]) => load(`./assets/models/weapons/${f}.gltf`).then((g) => { shadows(g.scene); weapons[k] = g.scene; }).catch(() => {})),
   ...Object.entries(PROP_FILES).map(([k, f]) => load(`./assets/kaykit/${f}`).then((g) => { shadows(g.scene); g.scene.updateMatrixWorld(true); props[k] = g.scene; }).catch(() => console.warn("missing prop", k))),
 ]).then(() => { modelsOk = true; }).catch((e) => { console.warn("Some models could not be loaded; built-in figures are used instead", e); });
@@ -63,7 +69,12 @@ const MOVES = {
   idle: ["Idle"], walk: ["Walking_D_Skeletons", "Walking_A"], run: ["Running_A"], hit: ["Hit_A"], death: ["Death_A"], jump: ["Jump_Idle"], cheer: ["Cheer"],
   attack: ["1H_Melee_Attack_Chop", "1H_Melee_Attack_Slice_Diagonal"], slash: ["1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Chop"], heavy: ["2H_Melee_Attack_Chop", "1H_Melee_Attack_Chop"], shoot: ["2H_Ranged_Shoot", "1H_Ranged_Shoot"],
   aim: ["2H_Ranged_Aiming"], cast: ["Spellcast_Shoot"], spawn: ["Spawn_Ground_Skeletons"], throw: ["Throw"],
+  sit: ["Sit_Floor_Idle", "Sit_Chair_Idle"], interact: ["Interact"], pickup: ["PickUp"], useitem: ["Use_Item", "Interact"], read: ["Spellcasting"],
 };
+// Quaternius clip names, matched by pattern
+const QMOVES = { idle: /^(Idle|Slime_Idle|Flying_Idle|Bat_Flying|Spider_Idle)$/, walk: /^(Walk|Slime_Walk|Spider_Walk|Fast_Flying|Bat_Flying)$/, run: /^(Run|Gallop|Fast_Flying|Slime_Walk|Spider_Walk|Bat_Flying)$/,
+  attack: /^(Attack|Slime_Attack|Bat_Attack|Spider_Attack|Punch|Headbutt|Attack_Headbutt|Bite_Front)$/, heavy: /^(Weapon|Attack_Kick|Headbutt|Punch|Attack)$/, slash: /^(Attack|Punch)$/,
+  hit: /^(HitRecieve|HitReact|Hit|Bat_Hit|Idle_HitReact_Left)$/, death: /^(Death|Slime_Death|Bat_Death|Spider_Death)$/, jump: /^(Jump|Spider_Jump)$/, cast: /^(Weapon|Punch|Attack|Headbutt)$/, shoot: /^(Weapon|Punch|Attack)$/, throw: /^(Weapon|Punch|Attack)$/, spawn: /^(Jump|Idle)$/ };
 // where in each one-off move the blow lands (as a fraction), so it can be timed to the game
 const IMPACT = { attack: 0.45, slash: 0.45, heavy: 0.5 };
 const MONSTER_WEAPON = { blade: "blade", axe: "axe", crossbow: "crossbow", shield: "shield", staff: "staff_skel" };
@@ -84,7 +95,11 @@ export function makeCharacter(kind, { height = 1.9, weapon, offhand, tint, hide 
   if (weapon) attach("handslot.r", weapon);
   if (offhand) attach("handslot.l", offhand);
   const mixer = new THREE.AnimationMixer(model), actions = {};
-  for (const [move, names] of Object.entries(MOVES)) { const clip = names.map((n) => s.clips.find((c) => c.name === n)).find(Boolean); if (clip) actions[move] = mixer.clipAction(clip); }
+  for (const [move, names] of Object.entries(MOVES)) {
+    let clip = names.map((n) => s.clips.find((c) => c.name === n)).find(Boolean);
+    if (!clip && s.quat && QMOVES[move]) clip = s.clips.find((c) => QMOVES[move].test(c.name.split("|").pop()));
+    if (clip) actions[move] = mixer.clipAction(clip);
+  }
   let current = null, lock = 0;
   const anim = {
     loop(move, speed = 1) {
@@ -102,7 +117,7 @@ export function makeCharacter(kind, { height = 1.9, weapon, offhand, tint, hide 
     },
     update(dt) { lock -= dt; mixer.update(dt); if (lock <= 0 && current && current.loop === THREE.LoopOnce && !current.clampWhenFinished) current = null; },
   };
-  root.userData = { mats, mat: mats[0], anim, model };
+  root.userData = { mats, mat: mats[0], anim, model, still: !s.clips.length };
   return root;
 }
 

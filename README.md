@@ -25,6 +25,8 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 - A fallen team mate can be helped up by holding E next to them, or brought back at the statue in any village for coins. Otherwise they get up at dawn.
 - Eat **apples** under the trees for health. The **smiths** in the three villages sell weapons, armour and healing potions.
 - Every day is followed by a night with more and stronger monsters. From the third night a **boss** comes every night (stone giant, shadow witch, fire troll), and after that they come back at higher levels.
+- **Villages are alive:** the smith hammers at his anvil, and villagers draw water, carry things, rest, pray at the statue and chat. **Crossbow guards** stand at the edge of each village and shoot monsters that come close, so you are fairly safe there, but not completely: monsters fight back, and a fallen guard comes back after a minute.
+- **Creative mode** (pick "Kreativ" under Spiltype in the menu) is for trying the game out. Press **K** to give yourself any weapon, armour, companion, power-up or coins, call up any monster or boss in front of you and remove them again, switch dying, stamina use and new monsters on or off, change day and night, get the three boss hearts or travel to the next world. All worlds can be picked, and no relic dust is given.
 - Esc opens the pause menu with **settings**: master, music and effects volume, mouse sensitivity and graphics.
 
 ## Controls

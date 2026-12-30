@@ -16,7 +16,7 @@ export const WORLDS = [
     sky: { day: 0xf2d6a2, dusk: 0xf08a50, night: 0x1a1430 }, tree: "cactus", leaf: [0.3, 0.06, 0.45, 0.32],
     day: [["scorpion", 32], ["goblin", 15], ["spear", 10], ["archer", 12], ["skeleton", 22], ["troll", 5, 3], ["construct", 4], ["boar", 6], ["shieldbearer", 7], ["shaman", 4], ["sandworm", 6], ["bombgob", 5]],
     night: [["skeleton", 28], ["scorpion", 22], ["archer", 12], ["spear", 8], ["mage", 12], ["wolf", 8], ["troll", 8, 2], ["construct", 6], ["shieldbearer", 8], ["shaman", 5], ["boar", 4], ["sandworm", 7], ["bat", 8], ["bombgob", 5]],
-    looks: { boar: { name: "Ørkensvin", tint: 0xd8a870 }, skeleton: { name: "Mumie", tint: 0xe8d7a8 }, goblin: { name: "Sandnisse", tint: 0xd9b56a }, wolf: { name: "Hyæne", tint: 0xc9a26a }, troll: { name: "Sandtrold", tint: 0xd8b07a }, slime: { name: "Kviksand", tint: 0xd9b56a }, mage: { name: "Mumiepræst", tint: 0xe8d7a8 } },
+    looks: { boar: { name: "Ørkentyr", tint: 0xd8a870 }, skeleton: { name: "Mumie", tint: 0xe8d7a8 }, goblin: { name: "Sandnisse", tint: 0xd9b56a }, wolf: { name: "Hyæne", tint: 0xc9a26a }, troll: { name: "Sandtrold", tint: 0xd8b07a }, slime: { name: "Kviksand", tint: 0xd9b56a }, mage: { name: "Mumiepræst", tint: 0xe8d7a8 } },
     bosses: { colossus: { name: "Sandkolossen", tint: 0xe0c08a }, witch: { name: "Ørkenheksen", tint: 0xe6a35a }, firetroll: { name: "Lavatrolden", tint: 0xff6a2a }, warden: { name: "Ørkenens Vogter", tint: 0xe0b060 } },
   },
   {
@@ -25,7 +25,7 @@ export const WORLDS = [
     sky: { day: 0xdfeaf4, dusk: 0xc8a0d8, night: 0x0a1222 }, tree: "snow", leaf: [0.4, 0.06, 0.35, 0.32],
     day: [["wolf", 28], ["slime", 22], ["archer", 13], ["spear", 8], ["skeleton", 18], ["troll", 10, 2], ["construct", 5], ["boar", 7], ["shieldbearer", 7], ["shaman", 4], ["icewitch", 7], ["bombgob", 4]],
     night: [["wolf", 28], ["skeleton", 22], ["archer", 13], ["spear", 8], ["mage", 12], ["troll", 12], ["construct", 7], ["shieldbearer", 9], ["shaman", 5], ["boar", 4], ["icewitch", 9], ["bat", 8], ["bombgob", 5]],
-    looks: { boar: { name: "Pelssvin", tint: 0xe8e0d8 }, wolf: { name: "Isulv", tint: 0xe8f2ff }, troll: { name: "Yeti", tint: 0xf4f8ff }, skeleton: { name: "Frostskelet", tint: 0x9fd0ff }, slime: { name: "Isslim", tint: 0x9fd8ff }, goblin: { name: "Snenisse", tint: 0xcfe8ff }, mage: { name: "Frostmagiker", tint: 0x9fd0ff }, archer: { name: "Frostbueskytte", tint: 0x9fd0ff } },
+    looks: { boar: { name: "Pelstyr", tint: 0xe8e0d8 }, wolf: { name: "Isulv", tint: 0xe8f2ff }, troll: { name: "Yeti", model: "q_yeti" }, skeleton: { name: "Frostskelet", tint: 0x9fd0ff }, slime: { name: "Isslim", tint: 0x9fd8ff }, goblin: { name: "Snenisse", tint: 0xcfe8ff }, mage: { name: "Frostmagiker", tint: 0x9fd0ff }, archer: { name: "Frostbueskytte", tint: 0x9fd0ff } },
     bosses: { colossus: { name: "Iskolossen", tint: 0xbfe0ff }, witch: { name: "Frostheksen", tint: 0x8fb0ff }, firetroll: { name: "Istrolden", tint: 0x7fd0ff }, warden: { name: "Frostens Vogter", tint: 0xcfefff } },
   },
 ];

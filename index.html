@@ -20,6 +20,8 @@
     <p class="tag">Overlev på øen, bliv stærkere, og slip væk.</p>
     <label for="name">Dit navn</label>
     <input id="name" maxlength="16" placeholder="Fx Nikolaj" autocomplete="off">
+    <label for="mode">Spiltype</label>
+    <select id="mode"><option value="survival">Overlevelse</option><option value="creative">Kreativ: giv dig selv alt og test spillet (K)</option></select>
     <label for="world">Verden</label>
     <select id="world"></select>
     <label for="difficulty">Sværhedsgrad</label>
@@ -96,6 +98,7 @@
     <button id="b-resume" class="primary big">Fortsæt</button>
     <button id="b-p-powers">Power-ups</button>
     <button id="b-p-settings">Indstillinger</button>
+    <button id="b-p-creative" hidden>Kreativ (K)</button>
   </div>
 </div>
 
@@ -127,6 +130,15 @@
     <div id="powers-mine" class="pw-list"></div>
     <div id="powers-all" class="pw-list" hidden></div>
     <button id="b-powers-close">Luk</button>
+  </div>
+</div>
+
+<div id="creative" class="screen dim" hidden>
+  <div class="menu-card wide creative-card">
+    <h2>Kreativ</h2>
+    <p class="tag" id="creative-coins"></p>
+    <div id="creative-body"></div>
+    <button id="b-creative-close" class="primary">Luk (K eller Esc)</button>
   </div>
 </div>
 

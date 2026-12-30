@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CHESTS, chestDef } from "./powerups.js";
 import { WORLDS } from "./worlds.js";
-import { prop, propParts, propSize, hasProp } from "./models.js";
+import { modelsOk, prop, propParts, propSize, hasProp } from "./models.js";
 
 // ---------------------------------------------------------------- seeded random and value noise
 export function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
@@ -136,7 +136,7 @@ export function createWorld(scene, seed, quality, { scatter = true, theme = WORL
   const KINDS = T.tree === "cactus" ? [["cactus", 4.5, 4], ["dead_L", 6.5, 2], ["dead_M", 4.5, 2]] : [["tree_A", 6.5, 3], ["tree_B", 6, 3], ["trees_A", 7.5, 2], ["trees_B", 7.5, 2]];
   const kinds = [];
   for (const [name, h, w] of KINDS) {
-    const pp = name === "cactus" || !hasProp(name) ? (name === "cactus" || T.tree === "cactus" ? cactusParts() : null) : propParts(name, h, snowTint);
+    const pp = name === "cactus" ? (hasProp("q_cactus") ? propParts("q_cactus", h) : cactusParts()) : !hasProp(name) ? (T.tree === "cactus" ? cactusParts() : null) : propParts(name, h, snowTint);
     if (!pp) continue;
     const meshes = pp.parts.map((p) => { const im = new THREE.InstancedMesh(p.geometry, p.material, nTrees); im.castShadow = true; im.receiveShadow = true; im.count = 0; scene.add(im); return im; });
     kinds.push({ name, meshes, weight: w, n: 0, canopy: name.startsWith("tree") });
@@ -157,6 +157,11 @@ export function createWorld(scene, seed, quality, { scatter = true, theme = WORL
     for (const im of kind.meshes) { im.setMatrixAt(kind.n, m4); im.count = kind.n + 1; }
     treeInst.push({ x, z, kind, i: kind.n }); kind.n++;
     addCircle(x, z, 0.45 * sc, 6 * sc, kind.canopy ? sc : 0); treeSpots.push([x, z]); placed++;
+  }
+  // mushrooms between the trees of the green island
+  if (T.id === "green" && hasProp("q_mushroom")) {
+    const pp = propParts("q_mushroom", 0.6), ims = pp.parts.map((p) => { const im = new THREE.InstancedMesh(p.geometry, p.material, 260); im.count = 0; im.castShadow = true; scene.add(im); return im; });
+    for (let i = 0; i < 260 && treeSpots.length; i++) { const [tx, tz] = treeSpots[Math.floor(R() * treeSpots.length)], a = R() * 6.28, d = 1.4 + R() * 2, x = tx + Math.cos(a) * d, z = tz + Math.sin(a) * d; if (!onLand(x, z, 1, 20)) continue; const sc = 0.6 + R() * 0.9; q.setFromAxisAngle(up, R() * 6.28); s3.set(sc, sc, sc); p3.set(x, height(x, z), z); m4.compose(p3, q, s3); for (const im of ims) { im.setMatrixAt(im.count, m4); im.count++; } }
   }
   // rocks of five shapes
   const rockKinds = ["rock_A", "rock_B", "rock_C", "rock_D", "rock_E"].filter(hasProp).map((n) => { const pp = propParts(n, 1, T.id === "desert" ? 0xe0b890 : T.id === "frost" ? 0xd8e4f0 : undefined); return pp.parts.map((p) => { const im = new THREE.InstancedMesh(p.geometry, p.material, 120); im.count = 0; im.castShadow = true; im.receiveShadow = true; scene.add(im); return im; }); });
@@ -212,7 +217,7 @@ export function createWorld(scene, seed, quality, { scatter = true, theme = WORL
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 1.4, 7), new THREE.MeshLambertMaterial({ color: 0x5b3a22, flatShading: true })); body.position.set(0, 1.0, -1.0);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.33, 8, 6), new THREE.MeshLambertMaterial({ color: 0xe0b48f, flatShading: true })); head.position.set(0, 2.0, -1.0);
     const beard = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.5, 6), new THREE.MeshLambertMaterial({ color: 0x8a5a2b })); beard.position.set(0, 1.7, -0.75); beard.rotation.x = Math.PI;
-    stall.add(body, head, beard); vg.add(stall);
+    if (!modelsOk) stall.add(body, head, beard); vg.add(stall); // with models, village.js puts a real smith here
     const ss = prop("sword_shield", { height: 0.9 }); if (ss) { ss.position.set(0.6, 1.0, 0); stall.add(ss); }
     put(vg, "weaponrack", v.x + 2.6, v.z - 4.2, 0, { height: 1.6 }); put(vg, "barrel", v.x - 2.5, v.z - 4.0, 0.3, { height: 1.0 }); put(vg, "crate_big", v.x - 3.2, v.z - 3.2, 0.8, { height: 0.9 });
     boxes.push({ x0: smith.x - 1.7, x1: smith.x + 1.7, z0: smith.z - 1.6, z1: smith.z + 0.55, top: v.y + 2.8 });
