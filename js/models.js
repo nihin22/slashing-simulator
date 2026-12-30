@@ -29,7 +29,7 @@ export function makeWeapon(w) {
 const MONSTER_WEAPON = { blade: { kind: "sword", len: 0.75, color: 0x9a8f7a }, axe: { kind: "axe", len: 0.9, color: 0x7a7f88 }, crossbow: { kind: "crossbow", color: 0x5a3a22 }, staff: { kind: "wand", model: "staff", color: 0xc06bff }, shield: { kind: "shield", color: 0x5a4a3a } };
 export function makeCharacter(kind, { height = 1.9, weapon, offhand, tint, hide = [], plume } = {}) {
   const root = makeFigure(kind, { height, tint, hide, plume });
-  const attach = (slot, name) => { const s = root.getObjectByName(slot), w = MONSTER_WEAPON[name]; if (s && w) { const m = buildWeapon(w); if (name === "shield") m.rotation.y = Math.PI / 2; s.add(m); } };
+  const attach = (slot, name) => { const s = root.getObjectByName(slot), w = MONSTER_WEAPON[name]; if (s && w) { const m = buildWeapon(w); if (name === "shield") { m.rotation.y = Math.PI / 2; m.scale.setScalar(1.6); } s.add(m); } };
   if (weapon) attach("handslot.r", weapon);
   if (offhand) attach("handslot.l", offhand);
   return root;

@@ -19,6 +19,7 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 - When a run ends you get **relic dust**. Spend it under Relikvier in the menu on small lasting bonuses (start coins, health, damage, coins). Kept in your own browser.
 - Some nights are a **blood moon**: twice the monsters, twice the coins.
 - New monsters: the **Vogterkonstrukt**, a floating stone guardian that aims a thin red line for a moment and then fires a laser beam (the beam stops at trees, rocks and houses, so hide behind them), and the **spear thrower**, a goblin whose spears fly in an arc and stick in trees.
+- **Shield bearers** block blows from the front (go round them, or break the shield with a heavy blow). **Boars** show a red lane and charge down it; if they hit a tree they are stunned and take extra damage. **Shamans** hang back and heal and strengthen the monsters around them. A few chests are **mimics** that bite, and drop a golden chest when beaten.
 - A monster about to strike glows red and shows a red patch on the ground where the blow will land. Step out of it. Arrows and magic stop at trees, rocks and walls (arrows stay stuck), and archers walk around for a clear shot.
 - A fallen team mate can be helped up by holding E next to them, or brought back at the statue in any village for coins. Otherwise they get up at dawn.
 - Eat **apples** under the trees for health. The **smiths** in the three villages sell weapons, armour and healing potions.

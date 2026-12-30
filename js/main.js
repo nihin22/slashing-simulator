@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { createWorld, ISLAND_R, SIZE, TOMB_TYPES } from "./world.js";
 import { POWERUPS, RARITY, RARITIES, byId, rollPowerup, stats, WEAPONS, MELEE_TYPES, RANGED, RANGED_TYPES, ARMORS, POTION, CHESTS, chestDef, oddsText, DIFFICULTY } from "./powerups.js";
-import { MOBS, BOSSES, spawnMob, spawnBoss, updateMobs, updateHazards, clearHazards, makeHazard, mobSnapshot, applyMobSnapshot, updatePuppets, splitSlime, dieAnim } from "./mobs.js";
+import { breakShield, MOBS, BOSSES, spawnMob, spawnBoss, updateMobs, updateHazards, clearHazards, makeHazard, mobSnapshot, applyMobSnapshot, updatePuppets, splitSlime, dieAnim } from "./mobs.js";
 import { initAudio, sfx, setListener, setMusic, toggleMusic, volume, setVolume } from "./audio.js";
 import { modelsReady, makeCharacter, makeWeapon, holdWeapon } from "./models.js";
 import { WORLDS, unlockedWorlds, unlockWorld } from "./worlds.js";
@@ -246,6 +246,14 @@ function updateFloaters(dt) {
 const tv = new THREE.Vector3();
 G.hurtMob = (m, dmg, opts = {}) => {
   if (m.dead || m.dying) return;
+  if (m.def.shield && !m.shieldBroken && opts.from && !opts.dot) {
+    const fx = -Math.sin(m.yaw), fz = -Math.cos(m.yaw), ax = opts.from[0] - m.x, az = opts.from[1] - m.z, d = Math.hypot(ax, az) || 1;
+    if ((ax * fx + az * fz) / d > 0.2) {
+      if (opts.heavy) { breakShield(m); sfx.slam([m.x, m.z]); G.burst(m.x, m.y + 1.2, m.z, 0x8a6a4a, 14, 5); if (opts.mine) floatText("Skjoldet knækker!", tv.set(m.x, m.y + m.h + 0.4, m.z), "#ffd23a", true); }
+      else { dmg *= 0.1; if (opts.mine) floatText("Blokeret", tv.set(m.x, m.y + m.h + 0.4, m.z), "#9aa3ad"); sfx.deny(); }
+    }
+  }
+  if (m.state === "stunned") dmg *= 1.5;
   m.hp -= dmg; m.aggro = true; if (opts.by) m.target = null;
   if (!opts.dot && !m.boss) {
     // the monster flinches; a heavy blow breaks its wind-up
@@ -264,6 +272,7 @@ G.killMob = (m, opts = {}) => {
     const kids = splitSlime(G, m); m.tomb.alive += kids.length - 1;
     if (m.tomb.alive <= 0) { const ch = world.addChest(m.tomb.x + 2, m.tomb.z + 2, "reward"); broadcast({ t: "ev", e: "add", chests: [chestSpec(ch)], tombs: [] }); bannerAll(`${TOMB_TYPES[m.tomb.type].name} er besejret!`, "En gylden kiste er dukket op ved graven."); }
   } else splitSlime(G, m);
+  if (m.mimicReward) { const ch = world.addChest(m.x, m.z, "reward"); broadcast({ t: "ev", e: "add", chests: [chestSpec(ch)], tombs: [] }); }
   if (m.boss && m.def.final) {
     clearHazards(G); broadcast({ t: "ev", e: "clearhz" });
     dieAnim(G, m, nearestTo(m));
@@ -313,8 +322,9 @@ function hurtFlash(a) { hurtA = Math.max(hurtA, a); }
 // the local player's hit on a monster: the host applies it straight away, the others send it to the host
 function hitMob(id, dmg, opts = {}) {
   const m = G.mobs.find((x) => x.id === id); if (!m) return;
-  if (G.isHost) G.hurtMob(m, dmg, { ...opts, mine: true });
-  else { m.flash = 0.12; floatText(String(Math.round(dmg)), tv.set(m.x, m.y + m.h + 0.2, m.z), opts.crit ? "#ffd23a" : opts.color || "#fff", opts.crit); sendHost({ t: "ev", e: "hit", id, d: dmg, hv: opts.heavy ? 1 : 0, f: opts.fire || 0, kx: opts.kx || 0, kz: opts.kz || 0 }); }
+  const from = [P.pos.x, P.pos.z];
+  if (G.isHost) G.hurtMob(m, dmg, { ...opts, from, mine: true });
+  else { m.flash = 0.12; floatText(String(Math.round(dmg)), tv.set(m.x, m.y + m.h + 0.2, m.z), opts.crit ? "#ffd23a" : opts.color || "#fff", opts.crit); sendHost({ t: "ev", e: "hit", id, d: dmg, fx: +P.pos.x.toFixed(1), fz: +P.pos.z.toFixed(1), hv: opts.heavy ? 1 : 0, f: opts.fire || 0, kx: opts.kx || 0, kz: opts.kz || 0 }); }
   if (opts.fire) { if (G.isHost) { m.burnT = 3; m.burnDps = opts.fire; } }
   if (opts.kx && G.isHost && !m.boss) { m.kx += opts.kx; m.kz += opts.kz; }
 }
@@ -582,7 +592,7 @@ function lightning(m) {
 
 // ---------------------------------------------------------------- chests, tombstones and the smiths
 const chestPrice = (c) => Math.round(chestDef(c.tier).price * S.chestMult);
-const chestSpec = (c) => ({ id: c.id, x: +c.x.toFixed(2), z: +c.z.toFixed(2), tier: c.tier });
+const chestSpec = (c) => ({ id: c.id, x: +c.x.toFixed(2), z: +c.z.toFixed(2), tier: c.tier, mm: c.mimic ? 1 : 0 });
 const tombSpec = (t) => ({ id: t.id, x: +t.x.toFixed(2), z: +t.z.toFixed(2), type: t.type, used: t.used ? 1 : 0 });
 function nearestInteract() {
   let best = null, bd = 2.8;
@@ -708,8 +718,15 @@ function doTravel(idx, newSeed, scatter) {
 }
 function hostOpenChest(id, by) {
   const c = world.chests.find((x) => x.id === id); if (!c || c.open) return;
+  if (c.mimic) {
+    // it was never a chest
+    c.open = true; const ev = { e: "mimic", id }; broadcast({ t: "ev", ...ev }); onMimic(ev);
+    const mm = spawnMob(G, "mimic", c.x, c.z, { aggro: true }); mm.mimicReward = true; bannerAll("Det var en mimic!", "Kisten bider. Nak den for en gylden belønning.");
+    return;
+  }
   c.open = true; const ev = { e: "chest", id, by }; broadcast({ t: "ev", ...ev }); onChest(ev);
 }
+function onMimic(ev) { const i = world.chests.findIndex((x) => x.id === ev.id); if (i >= 0) { scene.remove(world.chests[i].mesh); world.chests.splice(i, 1); } sfx.roar ? sfx.tomb([P.pos.x, P.pos.z]) : 0; G.shake(0.3); }
 function onChest(ev) {
   const c = world.chests.find((x) => x.id === ev.id); if (!c) return;
   c.open = true; c.t = 0; if (Math.hypot(c.x - P.pos.x, c.z - P.pos.z) < 30) sfx.chest();
@@ -733,7 +750,7 @@ function onTomb(ev) {
   else toast(`${nameOf(ev.by)} vækkede ${TOMB_TYPES[t.type].name.toLowerCase()}.`);
 }
 function onAdd(ev) {
-  for (const c of ev.chests) if (!world.chests.some((x) => x.id === c.id)) world.addChest(c.x, c.z, c.tier, c.id);
+  for (const c of ev.chests) if (!world.chests.some((x) => x.id === c.id)) { const ch = world.addChest(c.x, c.z, c.tier, c.id); ch.mimic = !!c.mm; }
   for (const t of ev.tombs) if (!world.tombs.some((x) => x.id === t.id)) { const tt = world.addTomb(t.x, t.z, t.type, t.id); if (t.used) onTomb({ id: t.id, by: "" }); void tt; }
 }
 function grantPowerup(p, chest) {
@@ -748,6 +765,7 @@ function updateChests(dt) {
     c.t += dt; c.lid.rotation.x = -Math.min(1.9, c.t * 6);
     if (c.t > 2.2) { c.mesh.scale.multiplyScalar(Math.max(0, 1 - dt * 6)); if (c.mesh.scale.x < 0.05) { scene.remove(c.mesh); world.chests.splice(i, 1); } }
   }
+  for (const c of world.chests) if (c.mimic && !c.open) c.mesh.scale.y = chestDef(c.tier).size * (1 + Math.sin(G.time * 2 + c.x) * 0.025);
   for (const t of world.tombs) if (!t.used) t.rune.material.color.setHex(TOMB_TYPES[t.type].color).multiplyScalar(0.75 + Math.sin(G.time * 3 + t.x) * 0.25);
 }
 
@@ -961,7 +979,7 @@ function onHostData(id, d) {
     bannerAll(`${d.name} er med!`, ""); renderCode();
   } else if (d.t === "st") applyRemoteState(id, d.s);
   else if (d.t === "ev") {
-    if (d.e === "hit") { const m = G.mobs.find((x) => x.id === d.id); if (m) { G.hurtMob(m, d.d, { by: id, heavy: !!d.hv }); if (d.f && !m.dead) { m.burnT = 3; m.burnDps = d.f; } if (d.kx && !m.boss && !m.dead) { m.kx += d.kx; m.kz += d.kz; } } }
+    if (d.e === "hit") { const m = G.mobs.find((x) => x.id === d.id); if (m) { G.hurtMob(m, d.d, { by: id, heavy: !!d.hv, from: [d.fx, d.fz] }); if (d.f && !m.dead) { m.burnT = 3; m.burnDps = d.f; } if (d.kx && !m.boss && !m.dead) { m.kx += d.kx; m.kz += d.kz; } } }
     else if (d.e === "open") hostOpenChest(d.id, id);
     else if (d.e === "tomb") hostWakeTomb(d.id, id);
     else if (d.e === "lh") hostLighthouse(id);
@@ -1006,6 +1024,7 @@ function onEvent(d) {
     case "hz": makeHazard(G, d.h); break;
     case "clearhz": clearHazards(G); break;
     case "chest": onChest(d); break;
+    case "mimic": onMimic(d); break;
     case "tomb": onTomb(d); break;
     case "add": onAdd(d); break;
     case "night": onNight(d); break;

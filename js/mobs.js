@@ -25,6 +25,10 @@ export const MOBS = {
   bomber: { name: "Sprængskelet", hp: 90, dmg: 42, speed: 5.4, coins: 28, r: 0.5, reach: 2.2, cd: 1, wind: 1.0, h: 1.6, aggro: 40, ai: "bomber", model: { kind: "minion", tint: 0xff9a8a } },
   construct: { name: "Vogterkonstrukt", hp: 380, dmg: 30, speed: 2.2, coins: 42, r: 1.0, reach: 28, cd: 5.5, wind: 1.6, h: 2.9, aggro: 30, ai: "laser" },
   spear: { name: "Spydkaster", hp: 55, dmg: 18, speed: 4.0, coins: 8, r: 0.45, reach: 21, cd: 2.8, wind: 0.9, h: 1.4, aggro: 22, ai: "ranged", spread: 2.2, arrow: 19, spear: true },
+  shieldbearer: { name: "Skjoldbærer", hp: 150, dmg: 16, speed: 3.4, coins: 14, r: 0.55, reach: 1.9, cd: 1.3, wind: 0.6, h: 2.0, aggro: 20, shield: true, model: { kind: "warrior", weapon: "blade", offhand: "shield" } },
+  boar: { name: "Vildsvin", hp: 120, dmg: 28, speed: 3.5, coins: 12, r: 0.8, reach: 17, cd: 4.5, wind: 1.0, h: 1.3, aggro: 22, ai: "charge" },
+  shaman: { name: "Shaman", hp: 70, dmg: 6, speed: 3.8, coins: 16, r: 0.45, reach: 16, cd: 5, wind: 1.0, h: 1.5, aggro: 22, ai: "shaman" },
+  mimic: { name: "Mimic", hp: 260, dmg: 22, speed: 4.6, coins: 30, r: 0.75, reach: 1.7, cd: 1.0, wind: 0.45, h: 1.1, aggro: 40 },
   scorpion: { name: "Skorpion", hp: 45, dmg: 12, speed: 5.0, coins: 6, r: 0.65, reach: 1.7, cd: 1.1, wind: 0.5, h: 0.9, aggro: 18 },
   bigslime: { name: "Kæmpeslim", hp: 300, dmg: 18, speed: 3.0, coins: 14, r: 1.3, reach: 2.2, cd: 1.4, wind: 0.45, h: 2.2, aggro: 40, split: true },
 };
@@ -85,6 +89,36 @@ const MESH = {
     const head = ball(0.45, m, 0, 1.85, 0, 9); head.add(ball(0.09, glow(0x0a1a2a), -0.15, 0.05, -0.4, 5), ball(0.09, glow(0x0a1a2a), 0.15, 0.05, -0.4, 5), ball(0.12, glow(0x0a1a2a), 0, -0.18, -0.4, 5));
     const armL = limb(0.14, 0.7, 0.14, m, -0.55, 1.6, 0), armR = limb(0.14, 0.7, 0.14, m, 0.55, 1.6, 0);
     g.add(body, head, armL, armR); g.userData = { body, head, armL, armR, mat: m, float: 0.4 }; return g;
+  },
+  // a wild boar with tusks, built low and heavy for charging
+  boar() {
+    const g = new THREE.Group(), fur = lam(0x5a3a28), dark = lam(0x2a1a10), tusk = lam(0xf0e8d0);
+    const body = box(0.8, 0.75, 1.4, fur, 0, 0.75, 0); body.add(box(0.5, 0.25, 1.0, dark, 0, 0.45, 0.05));
+    const head = box(0.55, 0.5, 0.55, fur, 0, 0.8, -0.85); head.add(box(0.3, 0.25, 0.25, lam(0x7a5040), 0, -0.1, -0.33), box(0.06, 0.06, 0.05, glow(0xff5a2a), -0.15, 0.08, -0.28), box(0.06, 0.06, 0.05, glow(0xff5a2a), 0.15, 0.08, -0.28));
+    const tg = new THREE.ConeGeometry(0.05, 0.3, 5); head.add(new THREE.Mesh(tg, tusk).translateX(-0.17).translateY(-0.05).translateZ(-0.38).rotateX(-1.1), new THREE.Mesh(tg, tusk).translateX(0.17).translateY(-0.05).translateZ(-0.38).rotateX(-1.1));
+    const legL = limb(0.16, 0.45, 0.16, dark, -0.25, 0.45, -0.45), legR = limb(0.16, 0.45, 0.16, dark, 0.25, 0.45, -0.45), armL = limb(0.16, 0.45, 0.16, dark, -0.25, 0.45, 0.45), armR = limb(0.16, 0.45, 0.16, dark, 0.25, 0.45, 0.45);
+    const stars = new THREE.Group(); stars.position.y = 1.5; for (let i = 0; i < 3; i++) stars.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.09), glow(0xffe14d)).translateX(Math.cos(i * 2.1) * 0.35).translateZ(Math.sin(i * 2.1) * 0.35)); stars.visible = false;
+    g.add(body, head, legL, legR, armL, armR, stars); g.userData = { body, head, armL, armR, legL, legR, mat: fur, quad: true, stars }; return g;
+  },
+  // a goblin shaman with a mask and a glowing staff
+  shaman() {
+    const g = MESH.goblin(), u = g.userData;
+    u.head.add(box(0.42, 0.42, 0.06, lam(0xe8dcc0), 0, 0.02, -0.3), box(0.08, 0.08, 0.03, glow(0x7dff8a), -0.1, 0.06, -0.34), box(0.08, 0.08, 0.03, glow(0x7dff8a), 0.1, 0.06, -0.34));
+    for (let i = 0; i < 3; i++) u.head.add(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.3, 4), lam([0xd84a3a, 0x3a8ad8, 0xe8c040][i])).translateX(-0.12 + i * 0.12).translateY(0.35));
+    u.armR.clear(); u.armR.add(box(0.16, 0.5, 0.16, lam(0x6aa84f), 0, -0.25, 0));
+    const st = new THREE.Group(); st.position.y = -0.5; st.add(box(0.05, 1.4, 0.05, lam(0x5a3a22), 0, 0.3, 0), ball(0.12, glow(0x7dff8a), 0, 1.0, 0, 6)); st.rotation.x = -0.4; u.armR.add(st);
+    return g;
+  },
+  // a chest that was never a chest: lid for a mouth, teeth and a tongue
+  mimic() {
+    const g = new THREE.Group(), wood = lam(0x8b5a2b), band = lam(0x55585e), tooth = lam(0xf0ead8);
+    const body = new THREE.Group(); body.position.y = 0.35;
+    body.add(box(1.1, 0.6, 0.75, wood, 0, 0, 0), box(1.16, 0.08, 0.81, band, 0, 0.15, 0), box(0.6, 0.05, 0.4, lam(0xc23b5a), 0, 0.32, -0.05));
+    for (let i = 0; i < 6; i++) body.add(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 4), tooth).translateX(-0.45 + i * 0.18).translateY(0.36).translateZ(-0.34));
+    const lid = new THREE.Group(); lid.position.set(0, 0.3, 0.37);
+    lid.add(box(1.14, 0.25, 0.79, wood, 0, 0.12, -0.38)); for (let i = 0; i < 6; i++) lid.add(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 4), tooth).translateX(-0.45 + i * 0.18).translateY(-0.02).translateZ(-0.72).rotateX(Math.PI));
+    lid.add(ball(0.06, glow(0xffe14d), -0.25, 0.28, -0.6, 5), ball(0.06, glow(0xffe14d), 0.25, 0.28, -0.6, 5));
+    body.add(lid); g.add(body); g.userData = { body, lid, mat: wood, mimic: true }; return g;
   },
   // a floating stone guardian with one great eye and stones circling it
   construct() {
@@ -242,6 +276,7 @@ const arrowG = new THREE.BoxGeometry(0.05, 0.05, 0.8), arrowM = new THREE.MeshBa
 const spearG = new THREE.BoxGeometry(0.07, 0.07, 1.8), spearM = new THREE.MeshBasicMaterial({ color: 0x6b4a2f });
 const beamG = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), beamM = new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const segP = new THREE.Vector3(), segQ = new THREE.Vector3();
+const laneG = new THREE.PlaneGeometry(1, 1), laneM = new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
 const poolM = new THREE.MeshBasicMaterial({ color: 0xff6a10, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
 function flat(G, geo, mat, x, z, r) { const o = new THREE.Mesh(geo, mat); o.rotation.x = -Math.PI / 2; o.position.set(x, G.world.height(x, z) + 0.12, z); o.scale.setScalar(r); G.scene.add(o); return o; }
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
@@ -258,6 +293,10 @@ export function makeHazard(G, s) {
     h.pos = V(s.p); h.vel = V(s.v);
     h.mesh = new THREE.Mesh(s.spear ? spearG : s.arrow ? arrowG : orbG, s.spear ? spearM : s.arrow ? arrowM : orbM); h.mesh.position.copy(h.pos); G.scene.add(h.mesh);
   } else if (s.kind === "pool") h.mesh = flat(G, markFillG, poolM, s.x, s.z, s.radius);
+  else if (s.kind === "lane") {
+    h.mesh = new THREE.Mesh(laneG, laneM.clone()); h.mesh.renderOrder = 3;
+    const cx = s.x + s.dx * s.len / 2, cz = s.z + s.dz * s.len / 2; h.mesh.position.set(cx, G.world.height(cx, cz) + 0.3, cz); h.mesh.rotation.set(-Math.PI / 2, 0, Math.atan2(s.dx, s.dz)); h.mesh.scale.set(1.6, s.len, 1); G.scene.add(h.mesh);
+  }
   else if (s.kind === "beam") {
     // the beam stops at the first tree, rock or wall in its way, so you can hide behind them
     h.t = 0; h.o = V(s.o); h.dir = V(s.d).normalize(); h.len = 40;
@@ -318,6 +357,8 @@ export function updateHazards(G, dt) {
         else { G.burst(h.pos.x, h.pos.y, h.pos.z, 0xc46bff, 6, 3); done = true; }
       }
       if (h.life <= 0) done = true;
+    } else if (h.kind === "lane") {
+      h.life -= dt; h.mesh.material.opacity = 0.2 + Math.abs(Math.sin(G.time * 12)) * 0.3; done = h.life <= 0;
     } else if (h.kind === "beam") {
       h.t += dt;
       if (h.t < h.charge) {
@@ -365,6 +406,9 @@ function animate(m, moving, dt) {
   if (u.armL && !wind && !m.boss) { u.armL.rotation.x = u.quad ? -s : -s * 0.8; u.armR.rotation.x = u.quad ? s : s * 0.8; }
   if (wind && u.armR && !m.boss) { u.armR.rotation.x = -2.3; if (!u.quad && u.armL) u.armL.rotation.x = -1.1; }
   if (u.spearProp) { const aim = m.state === "aim"; u.armR.rotation.x = aim ? 2.8 : 0.3; u.armR.rotation.z = aim ? 0.3 : 0; u.spearProp.visible = !(m.atkT > m.def.cd - 0.6 && !aim); }
+  if (u.mimic) { const chomp = Math.abs(Math.sin(m.t * (moving ? 6 : 2))); u.lid.rotation.x = -(0.2 + chomp * (m.state === "windup" ? 1.1 : 0.5)); u.body.position.y = 0.35 + (moving ? Math.abs(Math.sin(m.t * 5)) * 0.35 : 0); }
+  if (u.stars) { u.stars.visible = m.state === "stunned"; u.stars.rotation.y += dt * 6; if (m.state === "charging") { u.legL.rotation.x = Math.sin(m.t * 3) * 1.2; u.legR.rotation.x = -Math.sin(m.t * 3) * 1.2; } if (m.state === "aimcharge") u.head.rotation.x = 0.3 + Math.sin(m.t * 4) * 0.1; else u.head.rotation.x = 0; }
+  if (m.buffT > 0 && m.flash <= 0) for (const mt of u.flashMats || []) if (mt.emissive) mt.emissive.setRGB(0, 0.25 + Math.sin(m.t * 6) * 0.1, 0.05);
   if (u.construct) { u.ring.rotation.y += dt * (m.state === "charge" ? 6 : 1.2); u.eyeM.color.setHex(m.state === "charge" ? (Math.sin(m.t * 30) > 0 ? 0xff3a2a : 0xffb0a0) : 0x5fe0ff); u.head.rotation.x = m.state === "charge" ? 0.15 : 0; }
   if (u.slime) { const k = Math.abs(Math.sin(m.t * 0.8)); u.body.position.y = 0.55 + k * (moving ? 0.5 : 0.1); u.body.scale.set(1 + (1 - k) * 0.15, (wind ? 0.6 : 0.85) - (1 - k) * 0.15, 1 + (1 - k) * 0.15); }
   if (u.float) m.mesh.position.y += u.float + Math.sin(m.t * 0.6) * 0.3;
@@ -421,7 +465,7 @@ export function updateMobs(G, dt) {
     const m = G.mobs[i];
     if (m.dying) { m.dying -= dt; dyingStep(G, m, dt); if (m.dying <= 0) { G.scene.remove(m.mesh); G.mobs.splice(i, 1); } continue; }
     if (m.burnT > 0) { m.burnT -= dt; G.hurtMob(m, m.burnDps * dt, { dot: true }); if (m.dead) continue; }
-    m.atkT -= dt;
+    m.atkT -= dt; if (m.buffT > 0) m.buffT -= dt;
     const tgt = pickTarget(G, m); m.target = tgt;
     let moving = false;
     if (m.boss) {
@@ -433,11 +477,22 @@ export function updateMobs(G, dt) {
       if (m.st <= 0) {
         m.state = "chase"; m.atkT = m.def.cd;
         if (m.type === "wolf" || m.type === "slime" || m.type === "bigslime") { m.kx -= Math.sin(m.yaw) * 7; m.kz -= Math.cos(m.yaw) * 7; } // lunge
-        if (tgt && Math.hypot(tgt.pos.x - m.x, tgt.pos.z - m.z) < m.def.reach + m.r + 0.7 && Math.abs(tgt.pos.y - m.y) < 2.5) G.hitPlayer(tgt.id, m.dmg, m, m.def.name);
+        if (tgt && Math.hypot(tgt.pos.x - m.x, tgt.pos.z - m.z) < (m.type === "boar" ? 2.4 : m.def.reach) + m.r + 0.7 && Math.abs(tgt.pos.y - m.y) < 2.5) G.hitPlayer(tgt.id, m.dmg * (m.buffT > 0 ? 1.35 : 1), m, m.def.name);
       }
     } else if (m.state === "aim") {
       m.st -= dt; if (tgt) face(m, tgt.pos.x, tgt.pos.z, dt, 6);
       if (m.st <= 0) { m.state = "chase"; m.atkT = m.def.cd * (0.8 + Math.random() * 0.4); if (tgt) shoot(G, m, tgt); }
+    } else if (m.state === "aimcharge") {
+      m.st -= dt; if (m.st <= 0) { m.state = "charging"; m.st = 1.4; m.hitSet = new Set(); }
+    } else if (m.state === "charging") {
+      m.st -= dt; m.yaw = Math.atan2(-m.cdx, -m.cdz);
+      const nx = m.x + m.cdx * 15 * dt, nz = m.z + m.cdz * 15 * dt; moving = true;
+      if (G.world.solidAt(nx + m.cdx * 0.8, G.world.height(nx, nz) + 0.8, nz + m.cdz * 0.8)) { m.state = "stunned"; m.st = 2.5; sfx.slam([m.x, m.z]); G.burst(m.x, m.y + 1, m.z, 0xc9b48a, 16, 5); }
+      else { m.x = nx; m.z = nz; }
+      for (const t of G.targets()) { if (!t.alive || m.hitSet.has(t.id)) continue; if (Math.hypot(t.pos.x - m.x, t.pos.z - m.z) < 1.5) { m.hitSet.add(t.id); G.hitPlayer(t.id, m.dmg, m, m.def.name); } }
+      if (m.st <= 0 && m.state === "charging") { m.state = "chase"; m.atkT = m.def.cd; }
+    } else if (m.state === "stunned") {
+      m.st -= dt; if (m.st <= 0) { m.state = "chase"; m.atkT = m.def.cd; }
     } else if (m.state === "charge") {
       m.st -= dt; if (m.st <= 0) m.state = "chase";
     } else if (m.state === "fuse") {
@@ -454,6 +509,20 @@ export function updateMobs(G, dt) {
         else if (m.atkT <= 0 && dist < m.def.reach) {
           if (G.world.lineBlocked(m.x, m.y + m.h * 0.75, m.z, tgt.pos.x, tgt.pos.y + 1, tgt.pos.z)) { m.strafeT = 1.2 + Math.random(); m.strafeDir = Math.random() < 0.5 ? 1 : -1; m.atkT = 0.3; }
           else { m.state = "aim"; m.st = m.def.wind; }
+        }
+      } else if (ai === "charge") {
+        if (dist > 7 && dist < m.def.reach && m.atkT <= 0) {
+          m.state = "aimcharge"; m.st = m.def.wind; m.cdx = dx / dist; m.cdz = dz / dist;
+          hz(G, { kind: "lane", x: m.x, z: m.z, dx: m.cdx, dz: m.cdz, len: 20, life: m.def.wind + 0.3 });
+          sfx.mobHurt([m.x, m.z]);
+        } else if (dist > 2.2) { moveToward(G, m, tgt.pos.x, tgt.pos.z, m.speed, dt); moving = true; }
+        else if (m.atkT <= 0) { m.state = "windup"; m.st = 0.5; }
+      } else if (ai === "shaman") {
+        // stay behind the others, and every few seconds heal and strengthen them
+        if (dist < 12) { moveToward(G, m, m.x - dx, m.z - dz, m.speed, dt); moving = true; } else if (dist > 18) { moveToward(G, m, tgt.pos.x, tgt.pos.z, m.speed * 0.7, dt); moving = true; }
+        if (m.atkT <= 0) {
+          m.atkT = m.def.cd; sfx.powerup("rare"); G.burst(m.x, m.y + 1.6, m.z, 0x7dff8a, 20, 5);
+          for (const o of G.mobs) { if (o.dying || o.dead || Math.hypot(o.x - m.x, o.z - m.z) > 13) continue; o.hp = Math.min(o.maxHp, o.hp + o.maxHp * (o.boss ? 0.04 : 0.3)); if (!o.boss) o.buffT = 6; G.burst(o.x, o.y + 1, o.z, 0x7dff8a, 6, 3); }
         }
       } else if (ai === "laser") {
         if (dist > 22) { moveToward(G, m, tgt.pos.x, tgt.pos.z, m.speed, dt); moving = true; }
@@ -510,6 +579,10 @@ function shoot(G, m, tgt) {
   if (d.orb) sfx.orb([m.x, m.z]); else sfx.bow([m.x, m.z]);
 }
 // big slimes split in two when they die (host only)
+// a shield bearer's shield flies off after a heavy blow
+export function breakShield(m) {
+  m.shieldBroken = true; const slot = m.mesh.getObjectByName("handslot.l"); if (slot) slot.visible = false;
+}
 export function splitSlime(G, m) {
   if (!m.def.split || m.size <= 0) return [];
   const kids = [];
@@ -640,7 +713,7 @@ function witchThink(G, b, dt, tgt, dist) {
 // ---------------------------------------------------------------- snapshots for the other players, and their puppets
 const r2 = (v) => Math.round(v * 100) / 100;
 export function mobSnapshot(G) {
-  return G.mobs.filter((m) => !m.dying).map((m) => ({ i: m.id, rg: m.enraged ? 1 : 0, t: m.type, x: r2(m.x), z: r2(m.z), y: r2(m.y + (m.hop || 0)), r: r2(m.yaw), h: Math.round(m.hp), m: Math.round(m.maxHp), s: m.state, a: m.act, an: m.actName, z2: m.size, l: m.level || 0, e: m.elite ? 1 : 0, mv: m.moving ? 1 : 0 }));
+  return G.mobs.filter((m) => !m.dying).map((m) => ({ i: m.id, rg: m.enraged ? 1 : 0, sb: m.shieldBroken ? 1 : 0, bf: m.buffT > 0 ? 1 : 0, t: m.type, x: r2(m.x), z: r2(m.z), y: r2(m.y + (m.hop || 0)), r: r2(m.yaw), h: Math.round(m.hp), m: Math.round(m.maxHp), s: m.state, a: m.act, an: m.actName, z2: m.size, l: m.level || 0, e: m.elite ? 1 : 0, mv: m.moving ? 1 : 0 }));
 }
 export function applyMobSnapshot(G, list) {
   const seen = new Set();
@@ -662,6 +735,7 @@ export function applyMobSnapshot(G, list) {
     if (m.dying) continue;
     if (s.h < m.hp - 0.5) m.flash = 0.12;
     if (s.h < m.hp - 0.5) { m.stagger = 0.25; if (m.mesh.userData.anim && m.state !== "windup" && !m.boss) m.mesh.userData.anim.once("hit"); }
+    if (s.sb && !m.shieldBroken) breakShield(m); m.buffT = s.bf ? 1 : 0;
     m.enraged = !!s.rg; m.tx = s.x; m.tz = s.z; m.ty = s.y; m.tyaw = s.r; m.hp = s.h; m.maxHp = s.m; m.state = s.s; m.moving = !!s.mv;
     if (s.a !== m.act) { m.act = s.a; playAct(m, s.an); }
   }

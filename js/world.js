@@ -295,7 +295,7 @@ export function createWorld(scene, seed, quality, { scatter = true, theme = WORL
   // new chests and graves; returns what was added so the host can tell the other players
   function scatterNew(nChests, nTombs) {
     const added = { chests: [], tombs: [] };
-    for (let i = 0; i < nChests; i++) { const p = randomLand(0.8, 26, 4); added.chests.push(addChest(p.x, p.z, tierRoll())); }
+    for (let i = 0; i < nChests; i++) { const p = randomLand(0.8, 26, 4), c = addChest(p.x, p.z, tierRoll()); c.mimic = Math.random() < 0.06; added.chests.push(c); }
     for (let i = 0; i < nTombs; i++) { const p = randomLand(1.5, 22, 22); added.tombs.push(addTomb(p.x, p.z, typeKeys[Math.floor(Math.random() * typeKeys.length)])); }
     return added;
   }
