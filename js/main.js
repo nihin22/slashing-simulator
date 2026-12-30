@@ -532,8 +532,39 @@ function win() {
   unlockWorld(G.worldIdx + 1);
   const next = WORLDS[G.worldIdx + 1];
   $("dead-by").textContent = `Fyrtårnet lyste jer hjem. Det tog ${G.day} ${G.day === 1 ? "dag" : "dage"} på ${G.diff.name.toLowerCase()}.` + (next ? ` Ny verden låst op: ${next.name}!` : " Du har klaret alle verdener!");
-  $("dead-by").textContent += ` Du fik ${giveDust(true)} relikviestøv.`;
   fillStats(); $("dead").hidden = false; $("hud").hidden = true; $("b-same").hidden = G.mode === "client";
+  // the run goes on in the next world with the same character; only the last world ends it
+  const canGo = !!next;
+  $("b-travel").hidden = !canGo || G.mode === "client"; if (canGo) $("b-travel").textContent = `Rejs videre til ${next.name}`;
+  $("b-again").hidden = canGo; $("b-same").hidden = canGo || G.mode === "client";
+  if (canGo) $("dead-by").textContent += G.mode === "client" ? " Venter på, at værten rejser videre..." : " Du beholder din karakter, dine power-ups og dit udstyr.";
+  else $("dead-by").textContent += ` Du fik ${giveDust(true)} relikviestøv.`;
+}
+// ---------------------------------------------------------------- travelling to the next world (same game, same character)
+function hostTravel() {
+  const next = G.worldIdx + 1; if (!WORLDS[next]) return;
+  const newSeed = Math.floor(Math.random() * 1e9);
+  broadcast({ t: "ev", e: "travel", world: next, seed: newSeed });
+  doTravel(next, newSeed, true);
+  broadcast({ t: "ev", e: "add", chests: world.chests.map(chestSpec), tombs: world.tombs.map(tombSpec) });
+}
+function doTravel(idx, newSeed, scatter) {
+  clearHazards(G);
+  for (const m of G.mobs) scene.remove(m.mesh); G.mobs.length = 0;
+  for (const c of coins) scene.remove(c.mesh); coins.length = 0;
+  for (const a of myArrows) scene.remove(a.mesh); myArrows.length = 0;
+  for (const p of pings) scene.remove(p.mesh); pings.length = 0;
+  removeMerchant();
+  setTheme(idx); unlockWorld(idx);
+  swapWorldTo(newSeed); buildWorld(scatter);
+  // things that live in the scene but are not part of the island come back
+  for (const r of Object.values(G.remotes)) { scene.add(r.mesh); if (r.petMesh) scene.add(r.petMesh); }
+  if (pet) { scene.add(pet.mesh); pet.x = world.villages[0].x + 1.5; pet.z = world.villages[0].z + 5.5; }
+  G.day = 1; G.tod = 25; G.night = false; G.blood = false; G.hearts = { got: [], placed: [], lit: false };
+  const v = world.villages[0]; P.pos.set(v.x, v.y, v.z + 4); P.vel.set(0, 0, 0); P.yaw = Math.PI; P.dead = false; P.hp = S.maxHp;
+  $("dead").hidden = true; $("hud").hidden = false; $("dead-title").textContent = "Du døde"; G.paused = false; setPaused();
+  banner(`Velkommen til ${G.theme.name}`, `${G.theme.desc} Find de tre bosshjerter og tænd fyrtårnet igen.`);
+  lockAgain();
 }
 function hostOpenChest(id, by) {
   const c = world.chests.find((x) => x.id === id); if (!c || c.open) return;
@@ -825,6 +856,7 @@ function onEvent(d) {
     case "placed": onPlaced(d); break;
     case "lit": onLit(d); break;
     case "win": win(); break;
+    case "travel": doTravel(d.world, d.seed, false); break;
     case "revived": onRevived(d); break;
     case "merchant": onMerchant(d); break;
     case "ping": onPing(d); break;
@@ -861,13 +893,15 @@ addEventListener("keydown", (e) => {
   if (k === "m") { const on = toggleMusic(); toast(on ? "Musik til" : "Musik fra"); }
   if (k === "q") drinkPotion();
   if (k === " ") jump();
-  if (k === "control") tryRoll();
+  if (k === "f") tryRoll();
   if (k === "g") placePing();
   if (k === "1" && P.slot !== "melee") { P.slot = "melee"; buildWeapon(); }
   if (k === "2") { if (!P.bow) toast("Du har ingen armbrøst endnu. Køb en hos smeden.", "bad"); else if (P.slot !== "bow") { P.slot = "bow"; buildWeapon(); } }
   if ("wasd".includes(k) && k.length === 1) { const now = performance.now(); if (now - (P.lastTap[k] || 0) < 260) tryRoll(k); P.lastTap[k] = now; }
 });
 addEventListener("contextmenu", (e) => e.preventDefault());
+// closing the tab by accident (for example Ctrl+W) asks first while a game is running
+addEventListener("beforeunload", (e) => { if (G.started && $("dead").hidden) { e.preventDefault(); e.returnValue = ""; } });
 addEventListener("wheel", (e) => { if (!locked || !P.bow) return; P.slot = P.slot === "bow" ? "melee" : "bow"; buildWeapon(); });
 addEventListener("keyup", (e) => { const k = e.key.toLowerCase(); keys[k] = false; if (k === "tab" && tabOpen) { tabOpen = false; if (pausedFrom !== "panel") closePowers(); } });
 addEventListener("mousedown", (e) => { if (e.button === 0) { keys.mouse = true; if (locked) attack(); } if (e.button === 2 && locked) special(); });
@@ -1119,6 +1153,7 @@ function fillStats() {
   for (const [a, b] of rows) { const l = document.createElement("span"); l.textContent = a; const v = document.createElement("b"); v.textContent = b; box.append(l, v); }
 }
 $("b-again").onclick = () => { location.href = location.pathname; };
+$("b-travel").onclick = () => hostTravel();
 $("b-same").onclick = () => { location.href = location.pathname + "?seed=" + seed; };
 
 // ---------------------------------------------------------------- starting a game
@@ -1207,4 +1242,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-if (location.hash === "#debug") window.__slash = { G, P, keys, WEAPONS, ARMORS, BOWS, buildWeapon, special, tryRoll, hostNight, myArrows, setPet, hostMerchant, placePing, get merchant() { return merchant; }, get pet() { return pet; }, relics, renderRelics, openMerchant, pings, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };
+if (location.hash === "#debug") window.__slash = { G, P, keys, hostTravel, win, WEAPONS, ARMORS, BOWS, buildWeapon, special, tryRoll, hostNight, myArrows, setPet, hostMerchant, placePing, get merchant() { return merchant; }, get pet() { return pet; }, relics, renderRelics, openMerchant, pings, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };

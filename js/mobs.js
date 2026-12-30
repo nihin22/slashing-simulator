@@ -104,7 +104,7 @@ const MESH = {
 
 // ---------------------------------------------------------------- bosses
 export const BOSSES = {
-  colossus: { name: "Stenkolossen", hp: 1800, dmg: 30, speed: 3.3, coins: 260, r: 2.2, reach: 4.8, h: 6.5, title: "Kæmpen af sten. Hop over hans chokbølger!" },
+  colossus: { name: "Stenkolossen", hp: 1800, dmg: 30, speed: 3.3, coins: 260, r: 2.2, reach: 4.8, h: 6.5, title: "Hans chokbølger kan du hoppe over, rulle igennem (F) eller undgå ved at løbe hen til et hul i dem." },
   witch: { name: "Skyggeheksen", hp: 1400, dmg: 18, speed: 4.4, coins: 300, r: 1.0, reach: 3, h: 3.6, title: "Hun teleporterer og skyder med kugler, der følger efter dig." },
   firetroll: { name: "Ildtrolden", hp: 2400, dmg: 32, speed: 4.3, coins: 380, r: 2.0, reach: 5, h: 5.5, title: "Ild fra munden og spring der efterlader flammer." },
   warden: { name: "Havets Vogter", hp: 9000, dmg: 34, speed: 4.0, coins: 1500, r: 2.6, reach: 5.5, h: 8, final: true, title: "Øens sidste vogter. Besejr den, og I slipper væk." },
@@ -207,7 +207,9 @@ function playAct(m, name) {
 
 // ---------------------------------------------------------------- hazards: shockwave rings, impact markers, orbs and arrows, fire pools
 // A hazard is plain data, so the host can send it to the other players; everyone simulates it and checks only their own player.
-const ringG = new THREE.TorusGeometry(1, 0.22, 6, 40), ringM = new THREE.MeshBasicMaterial({ color: 0xffb070, transparent: true, opacity: 0.85 });
+const RING_SEGS = 90, ringSegG = new THREE.BoxGeometry(0.5, 1.1, 0.35), ringSegM = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9 });
+const ringM4 = new THREE.Matrix4(), ringQ = new THREE.Quaternion(), ringS = new THREE.Vector3(1, 1, 1), ringP = new THREE.Vector3(), ringZero = new THREE.Vector3(0, 0, 0), UP = new THREE.Vector3(0, 1, 0);
+const inGap = (gaps, a) => gaps.some((g) => { let d = a - g; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return Math.abs(d) < 0.32; });
 const markG = new THREE.RingGeometry(0.85, 1, 32), markFillG = new THREE.CircleGeometry(1, 32);
 const markM = new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }), markFillM = new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
 const orbG = new THREE.SphereGeometry(0.4, 10, 8), orbM = new THREE.MeshBasicMaterial({ color: 0xc46bff }), rockG = new THREE.DodecahedronGeometry(0.9, 0), rockM = lam(0x8d8a84);
@@ -217,7 +219,10 @@ function flat(G, geo, mat, x, z, r) { const o = new THREE.Mesh(geo, mat); o.rota
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 export function makeHazard(G, s) {
   const h = { ...s };
-  if (s.kind === "ring") { h.r = 1; h.hit = false; h.mesh = new THREE.Mesh(ringG, ringM); h.mesh.rotation.x = -Math.PI / 2; h.mesh.position.set(s.x, s.y + 0.35, s.z); G.scene.add(h.mesh); }
+  if (s.kind === "ring") {
+    // a wall of glowing stones that rolls outwards along the ground; the gaps in it are safe
+    h.r = 1; h.hit = false; h.mesh = new THREE.InstancedMesh(ringSegG, ringSegM.clone(), RING_SEGS); h.mesh.frustumCulled = false; G.scene.add(h.mesh);
+  }
   else if (s.kind === "marker") {
     h.t = s.delay; h.ring = flat(G, markG, markM, s.x, s.z, s.radius); h.fill = flat(G, markFillG, markFillM, s.x, s.z, 0.01);
     if (s.from) { h.rock = new THREE.Mesh(rockG, rockM); h.rock.scale.setScalar(1.1); h.fromV = V(s.from); h.rock.position.copy(h.fromV); G.scene.add(h.rock); }
@@ -235,9 +240,17 @@ export function updateHazards(G, dt) {
   for (let i = G.hazards.length - 1; i >= 0; i--) {
     const h = G.hazards[i]; let done = false;
     if (h.kind === "ring") {
-      h.r += h.speed * dt; h.mesh.scale.setScalar(h.r); h.mesh.material.opacity = 0.85 * (1 - h.r / h.max);
-      const d = Math.hypot(P.x - h.x, P.z - h.z);
-      if (alive && !h.hit && onGround && Math.abs(d - h.r) < 0.9) { h.hit = true; G.damagePlayer(h.dmg, null, "Chokbølgen"); }
+      h.r += h.speed * dt;
+      const gaps = h.gaps || [];
+      for (let k = 0; k < RING_SEGS; k++) {
+        const a = (k / RING_SEGS) * Math.PI * 2, x = h.x + Math.cos(a) * h.r, z = h.z + Math.sin(a) * h.r;
+        ringP.set(x, G.world.height(x, z) + 0.45, z); ringQ.setFromAxisAngle(UP, -a);
+        ringM4.compose(ringP, ringQ, inGap(gaps, a) ? ringZero : ringS); h.mesh.setMatrixAt(k, ringM4);
+      }
+      h.mesh.instanceMatrix.needsUpdate = true; h.mesh.material.opacity = 0.9 * (1 - (h.r / h.max) ** 2);
+      // jump over it, roll through it, or run to a gap
+      const d = Math.hypot(P.x - h.x, P.z - h.z), pa = Math.atan2(P.z - h.z, P.x - h.x);
+      if (alive && !h.hit && onGround && Math.abs(d - h.r) < 0.6 && !inGap(gaps, pa)) { h.hit = true; G.damagePlayer(h.dmg, null, "Chokbølgen"); }
       done = h.r >= h.max;
     } else if (h.kind === "marker") {
       h.t -= dt; const k = 1 - Math.max(0, h.t) / h.delay; h.fill.scale.setScalar(Math.max(0.01, h.radius * k));
@@ -464,8 +477,9 @@ function bossThink(G, b, dt, tgt) {
   } else if (b.state === "slam") {
     if (b.st <= 0 && b.sub === 0) {
       b.sub = 1; sfx.slam([b.x, b.z]);
-      hz(G, { kind: "ring", x: b.x, z: b.z, y: b.y, dmg: b.dmg * 0.9, speed: 13, max: 30 }); G.burst(b.x, b.y + 0.3, b.z, 0x9c9488, 24);
-      if (b.level >= 2) setTimeout(() => { if (!b.dead) hz(G, { kind: "ring", x: b.x, z: b.z, y: b.y, dmg: b.dmg * 0.9, speed: 11, max: 30 }); }, 650);
+      const gaps = () => { const n = 3, o = Math.random() * 6.28; return Array.from({ length: n }, (_, i) => +(o + (i / n) * Math.PI * 2).toFixed(2)); };
+      hz(G, { kind: "ring", x: b.x, z: b.z, y: b.y, dmg: b.dmg * 0.9, speed: 9, max: 30, gaps: gaps() }); G.burst(b.x, b.y + 0.3, b.z, 0x9c9488, 24);
+      if (b.level >= 2) setTimeout(() => { if (!b.dead) hz(G, { kind: "ring", x: b.x, z: b.z, y: b.y, dmg: b.dmg * 0.9, speed: 8, max: 30, gaps: gaps() }); }, 900);
       b.state = "recover"; b.st = 1.0;
     }
   } else if (b.state === "boulders") {
