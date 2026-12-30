@@ -6,6 +6,7 @@ import { POWERUPS, RARITY, RARITIES, byId, rollPowerup, stats, WEAPONS, ARMORS, 
 import { MOBS, BOSSES, spawnMob, spawnBoss, updateMobs, updateHazards, clearHazards, makeHazard, mobSnapshot, applyMobSnapshot, updatePuppets, splitSlime, dieAnim } from "./mobs.js";
 import { initAudio, sfx, setListener, setMusic, toggleMusic, volume, setVolume } from "./audio.js";
 import { modelsReady, makeCharacter, makeWeapon, holdWeapon } from "./models.js";
+import { WORLDS, unlockedWorlds, unlockWorld } from "./worlds.js";
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -55,9 +56,9 @@ let S = stats(P.n, P.weapon, P.armor);
 const restat = () => { const old = S.maxHp; S = stats(P.n, P.weapon, P.armor); if (S.maxHp > old) P.hp += S.maxHp - old; P.hp = Math.min(P.hp, S.maxHp); };
 const G = {
   scene, camera, world: null, player: P, mobs: [], hazards: [], time: 0, day: 1, tod: 25, night: false, paused: true, started: false,
-  mode: "solo", myId: "host", hearts: { got: [], placed: [], lit: false }, diffKey: "normal", diff: DIFFICULTY.normal, remotes: {}, stats: { kills: 0, bosses: 0, chests: 0, coins: 0 },
+  worldIdx: 0, theme: WORLDS[0], mode: "solo", myId: "host", hearts: { got: [], placed: [], lit: false }, diffKey: "normal", diff: DIFFICULTY.normal, remotes: {}, stats: { kills: 0, bosses: 0, chests: 0, coins: 0 },
   get isHost() { return G.mode !== "client"; },
-  mobLevel() { const d = G.day - 1 + (G.night ? 0.6 : 0); return { hp: (1 + 0.45 * d) * G.diff.hp, dmg: (1 + 0.2 * d) * G.diff.dmg, coins: (1 + 0.25 * d) * G.diff.coins }; },
+  mobLevel() { const d = G.day - 1 + (G.night ? 0.6 : 0), w = G.theme.mult; return { hp: (1 + 0.45 * d) * G.diff.hp * w, dmg: (1 + 0.2 * d) * G.diff.dmg * (0.6 + 0.4 * w), coins: (1 + 0.25 * d) * G.diff.coins * w }; },
   targets() { const list = [{ id: G.myId, pos: P.pos, yaw: P.yaw, alive: !P.dead && G.started }]; for (const [id, r] of Object.entries(G.remotes)) list.push({ id, pos: r.pos, yaw: r.yaw, alive: !r.dead }); return list; },
   posOf(id) { return id === G.myId ? P.pos : G.remotes[id]?.pos; },
 };
@@ -359,13 +360,15 @@ function onPlaced(ev) {
 function showSockets() { G.hearts.placed.forEach((k, i) => { const gem = world.lighthouse.sockets[i]; if (gem) { gem.visible = true; gem.material.color.setHex(HEARTS[k].color); } }); }
 function onLit() {
   G.hearts.lit = true; const L = world.lighthouse; L.lamp.material.color.setHex(0xfff2a0); L.beam.intensity = 4;
-  banner("Fyrtårnet er tændt!", "Havets Vogter stiger op af havet. Besejr den, og I slipper væk fra øen."); sfx.roar([L.x, L.z]);
+  banner("Fyrtårnet er tændt!", `${bossName("warden")} stiger op af havet. Besejr den, og I slipper væk fra øen.`); sfx.roar([L.x, L.z]);
 }
 function win() {
   if (!$("dead").hidden) return;
   G.paused = true; document.exitPointerLock(); sfx.victory(); setMusic("off");
   $("dead-title").textContent = "I slap væk!";
-  $("dead-by").textContent = `Fyrtårnet lyste jer hjem. Det tog ${G.day} ${G.day === 1 ? "dag" : "dage"} på ${G.diff.name.toLowerCase()}.`;
+  unlockWorld(G.worldIdx + 1);
+  const next = WORLDS[G.worldIdx + 1];
+  $("dead-by").textContent = `Fyrtårnet lyste jer hjem. Det tog ${G.day} ${G.day === 1 ? "dag" : "dage"} på ${G.diff.name.toLowerCase()}.` + (next ? ` Ny verden låst op: ${next.name}!` : " Du har klaret alle verdener!");
   fillStats(); $("dead").hidden = false; $("hud").hidden = true; $("b-same").hidden = G.mode === "client";
 }
 function hostOpenChest(id, by) {
@@ -415,11 +418,14 @@ function updateChests(dt) {
 
 // ---------------------------------------------------------------- spawning and the day/night cycle (host)
 let spawnT = 0;
+// who shows up depends on the world, day or night, and how many days have passed
 function pickType() {
-  const r = Math.random(), d = G.day;
-  if (G.night) { if (d >= 2 && r < 0.07) return "troll"; if (r < 0.32) return "skeleton"; if (r < 0.52) return "wolf"; if (r < 0.66) return "archer"; if (d >= 2 && r < 0.76) return "mage"; if (r < 0.9) return "goblin"; return "slime"; }
-  if (d >= 3 && r < 0.05) return "troll"; if (d >= 2 && r < 0.2) return "skeleton"; if (r < 0.3) return "archer"; if (r < 0.65) return "goblin"; return "slime";
+  const table = (G.night ? G.theme.night : G.theme.day).filter(([, , from]) => !from || G.day >= from);
+  let x = Math.random() * table.reduce((s, [, w]) => s + w, 0);
+  for (const [type, w] of table) { if (x < w) return type; x -= w; }
+  return table[0][0];
 }
+const bossName = (kind) => (G.theme.bosses[kind] && G.theme.bosses[kind].name) || BOSSES[kind].name;
 function updateSpawning(dt) {
   spawnT -= dt; if (spawnT > 0) return; spawnT = G.night ? 0.7 : 1.2;
   const alive = G.targets().filter((t) => t.alive); if (!alive.length) return;
@@ -444,7 +450,7 @@ function hostNight() {
 }
 function onNight(ev) {
   G.night = true; sfx.bell(); toast("Natten falder på. Monstrene bliver flere og stærkere.", "bad");
-  if (ev.boss) { const def = BOSSES[ev.boss.kind]; banner(`${def.name}${ev.boss.level > 1 ? ` (niveau ${ev.boss.level})` : ""} er kommet!`, def.title); }
+  if (ev.boss) { const def = BOSSES[ev.boss.kind]; banner(`${bossName(ev.boss.kind)}${ev.boss.level > 1 ? ` (niveau ${ev.boss.level})` : ""} er kommet!`, def.title); }
 }
 function hostDay() {
   G.day++; G.night = false;
@@ -459,6 +465,7 @@ function onDay(ev) {
   if (P.dead && online()) revive();
 }
 const skyDay = new THREE.Color(0x9fd0f0), skyDusk = new THREE.Color(0xf0a070), skyNight = new THREE.Color(0x0e1630), skyC = new THREE.Color();
+function setTheme(i) { G.worldIdx = i; G.theme = WORLDS[i] || WORLDS[0]; skyDay.setHex(G.theme.sky.day); skyDusk.setHex(G.theme.sky.dusk); skyNight.setHex(G.theme.sky.night); }
 function updateDayNight(dt) {
   if (G.isHost) {
     const before = G.tod; G.tod += dt;
@@ -546,7 +553,7 @@ function onHostData(id, d) {
   if (!d) return;
   if (d.t === "hello") {
     const r = remoteFor(id, d.name); r.name = d.name;
-    sendTo(id, { t: "welcome", id, seed, diff: G.diffKey, day: G.day, tod: G.tod, night: G.night, chests: world.chests.filter((c) => !c.open).map(chestSpec), tombs: world.tombs.map(tombSpec), hearts: G.hearts });
+    sendTo(id, { t: "welcome", id, seed, world: G.worldIdx, diff: G.diffKey, day: G.day, tod: G.tod, night: G.night, chests: world.chests.filter((c) => !c.open).map(chestSpec), tombs: world.tombs.map(tombSpec), hearts: G.hearts });
     bannerAll(`${d.name} er med!`, ""); renderCode();
   } else if (d.t === "st") applyRemoteState(id, d.s);
   else if (d.t === "ev") {
@@ -574,6 +581,7 @@ function joinGame(code) {
 function onClientData(d) {
   if (!d) return;
   if (d.t === "welcome") {
+    setTheme(d.world || 0); world = null; seed = -1; swapWorldTo(d.seed);
     seed = d.seed; G.diffKey = d.diff; G.diff = DIFFICULTY[d.diff] || DIFFICULTY.normal; G.day = d.day; G.tod = d.tod; G.night = d.night;
     swapWorldTo(d.seed); buildWorld(false); onAdd({ chests: d.chests, tombs: d.tombs }); G.hearts = d.hearts; showSockets(); if (d.hearts.lit) onLit(); beginPlay();
     banner(`Du er med i ${G.code}`, `Sværhedsgrad: ${G.diff.name}. Dag ${G.day}.`);
@@ -793,7 +801,7 @@ function updateHUD(dt) {
   $("hp-fill").style.width = (clamp(P.hp / S.maxHp, 0, 1) * 100) + "%"; txt("hp-text", `${Math.ceil(Math.max(0, P.hp))} / ${Math.round(S.maxHp)}`);
   $("st-fill").style.width = (clamp(P.stamina / S.stamina, 0, 1) * 100) + "%";
   txt("coins", `${P.coins} mønter`); txt("potions", P.potions ? `${P.potions} eliksir (Q)` : "");
-  txt("day", `Dag ${G.day}`); txt("goal", G.hearts.lit ? "Mål: besejr Havets Vogter" : `Mål: bosshjerter ${G.hearts.got.length}/3, så fyrtårnet`); txt("clock", G.night ? `Morgen om ${fmt(CYCLE - G.tod)}` : `Nat om ${fmt(DAY_LEN - G.tod)}`);
+  txt("day", `Dag ${G.day}`); txt("goal", G.hearts.lit ? `Mål: besejr ${bossName("warden")}` : `Mål: bosshjerter ${G.hearts.got.length}/3, så fyrtårnet`); txt("clock", G.night ? `Morgen om ${fmt(CYCLE - G.tod)}` : `Nat om ${fmt(DAY_LEN - G.tod)}`);
   $("clock").className = G.night ? "night" : "";
   const it = nearestInteract();
   let pr = "";
@@ -802,7 +810,7 @@ function updateHUD(dt) {
   else if (it?.kind === "smith") pr = "[E] Køb våben og rustning hos smeden";
   else if (it?.kind === "revive") pr = reviveWho ? `Genopliver ${it.r.name}... ${Math.round((reviveT / REVIVE_TIME) * 100)} %` : `Hold [E] nede for at genoplive ${it.r.name}`;
   else if (it?.kind === "statue") { const n = Object.values(G.remotes).filter((r) => r.dead).length; pr = n ? `[E] Genopliv ${n === 1 ? "din faldne holdkammerat" : `${n} faldne holdkammerater`} her (${statuePrice()} mønter)` : "Genoplivningsstatue: her kan faldne holdkammerater bringes tilbage"; }
-  else if (it?.kind === "lighthouse") { const H = G.hearts; pr = H.got.length > H.placed.length ? "[E] Sæt bosshjerterne i fyrtårnet" : H.placed.length === 3 && !H.lit ? "[E] Tænd fyrtårnet og kald Havets Vogter frem" : H.lit ? "Fyrtårnet er tændt" : `Fyrtårnet mangler ${3 - H.placed.length} bosshjerter. Bosserne bærer dem.`; }
+  else if (it?.kind === "lighthouse") { const H = G.hearts; pr = H.got.length > H.placed.length ? "[E] Sæt bosshjerterne i fyrtårnet" : H.placed.length === 3 && !H.lit ? `[E] Tænd fyrtårnet og kald ${bossName("warden")} frem` : H.lit ? "Fyrtårnet er tændt" : `Fyrtårnet mangler ${3 - H.placed.length} bosshjerter. Bosserne bærer dem.`; }
   txt("prompt", P.dead ? "" : pr);
   const boss = G.mobs.find((m) => m.boss && !m.dying);
   $("bossbar").hidden = !boss;
@@ -851,7 +859,7 @@ function gameOver(by) {
 }
 function fillStats() {
   const total = Object.values(P.n).reduce((a, b) => a + b, 0);
-  const rows = [["Sværhedsgrad", G.diff.name], ["Dage", G.day], ["Bosshjerter", `${G.hearts.got.length} af 3`], ["Monstre nakket", G.stats.kills], ["Bosser besejret", G.stats.bosses], ["Kister åbnet", G.stats.chests], ["Power-ups", total], ["Mønter samlet", G.stats.coins], ["Våben", P.weapon.name], ["Rustning", P.armor.name]];
+  const rows = [["Verden", G.theme.name], ["Sværhedsgrad", G.diff.name], ["Dage", G.day], ["Bosshjerter", `${G.hearts.got.length} af 3`], ["Monstre nakket", G.stats.kills], ["Bosser besejret", G.stats.bosses], ["Kister åbnet", G.stats.chests], ["Power-ups", total], ["Mønter samlet", G.stats.coins], ["Våben", P.weapon.name], ["Rustning", P.armor.name]];
   const box = $("dead-stats"); box.textContent = "";
   for (const [a, b] of rows) { const l = document.createElement("span"); l.textContent = a; const v = document.createElement("b"); v.textContent = b; box.append(l, v); }
 }
@@ -861,7 +869,7 @@ $("b-same").onclick = () => { location.href = location.pathname + "?seed=" + see
 // ---------------------------------------------------------------- starting a game
 function buildWorld(scatter) {
   if (world) return;
-  world = G.world = createWorld(scene, seed, QUALITY, { scatter });
+  world = G.world = createWorld(scene, seed, QUALITY, { scatter, theme: G.theme });
   world.spawnApples(Math.round(260 * G.diff.apples));
 }
 function beginPlay() {
@@ -890,6 +898,12 @@ $("b-join").onclick = () => {
 };
 try { $("name").value = localStorage.getItem("slash.name") || ""; } catch (e) {}
 $("difficulty").value = "normal";
+{
+  const sel = $("world"), open = unlockedWorlds();
+  WORLDS.forEach((w, i) => { const o = new Option(i < open ? `${w.name}: ${w.desc}` : `${w.name} (låst: vind ${WORLDS[i - 1].name} først)`, String(i)); o.disabled = i >= open; sel.add(o); });
+  sel.value = String(open - 1); setTheme(open - 1);
+  sel.onchange = () => { setTheme(Number(sel.value)); swapWorldTo(-1); menuWorldSeed = seed = Math.floor(Math.random() * 1e9); buildWorldForMenu(); };
+}
 // the island behind the menu (a guest swaps it for the host's island when they join)
 let menuWorldSeed = seed;
 $("menu-msg").textContent = "Henter figurer...";
@@ -899,7 +913,7 @@ modelsReady.then(() => {
   if (params.get("join")) { $("code").value = params.get("join"); }
 });
 buildWorldForMenu();
-function buildWorldForMenu() { world = G.world = createWorld(scene, menuWorldSeed, QUALITY, { scatter: true }); world.spawnApples(Math.round(260 * G.diff.apples)); }
+function buildWorldForMenu() { world = G.world = createWorld(scene, menuWorldSeed, QUALITY, { scatter: true, theme: G.theme }); world.spawnApples(Math.round(260 * G.diff.apples)); }
 // a guest needs the host's island instead of the menu one
 function swapWorldTo(newSeed) {
   if (world && world.seed === newSeed) return;

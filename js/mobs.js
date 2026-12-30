@@ -23,6 +23,7 @@ export const MOBS = {
   guardian: { name: "Gravvogter", hp: 420, dmg: 24, speed: 4.1, coins: 45, r: 0.9, reach: 2.5, cd: 1.3, wind: 0.55, h: 2.8, aggro: 40, model: { kind: "warrior", weapon: "axe", offhand: "shield" }, heavy: true },
   ghost: { name: "Spøgelse", hp: 170, dmg: 15, speed: 6.0, coins: 32, r: 0.5, reach: 1.7, cd: 0.9, wind: 0.5, h: 2.0, aggro: 40, ai: "ghost" },
   bomber: { name: "Sprængskelet", hp: 90, dmg: 42, speed: 5.4, coins: 28, r: 0.5, reach: 2.2, cd: 1, wind: 1.0, h: 1.6, aggro: 40, ai: "bomber", model: { kind: "minion", tint: 0xff9a8a } },
+  scorpion: { name: "Skorpion", hp: 45, dmg: 12, speed: 5.0, coins: 6, r: 0.65, reach: 1.7, cd: 1.1, wind: 0.5, h: 0.9, aggro: 18 },
   bigslime: { name: "Kæmpeslim", hp: 300, dmg: 18, speed: 3.0, coins: 14, r: 1.3, reach: 2.2, cd: 1.4, wind: 0.45, h: 2.2, aggro: 40, split: true },
 };
 const SLIME_SIZE = [0.45, 0.7, 1]; // big slimes split into smaller ones: size 2 -> 1 -> 0
@@ -82,6 +83,19 @@ const MESH = {
     const head = ball(0.45, m, 0, 1.85, 0, 9); head.add(ball(0.09, glow(0x0a1a2a), -0.15, 0.05, -0.4, 5), ball(0.09, glow(0x0a1a2a), 0.15, 0.05, -0.4, 5), ball(0.12, glow(0x0a1a2a), 0, -0.18, -0.4, 5));
     const armL = limb(0.14, 0.7, 0.14, m, -0.55, 1.6, 0), armR = limb(0.14, 0.7, 0.14, m, 0.55, 1.6, 0);
     g.add(body, head, armL, armR); g.userData = { body, head, armL, armR, mat: m, float: 0.4 }; return g;
+  },
+  scorpion() {
+    const g = new THREE.Group(), shell = lam(0x8a4a2a), dark = lam(0x4a2614);
+    const body = box(0.7, 0.3, 1.0, shell, 0, 0.45, 0), head = box(0.5, 0.25, 0.4, shell, 0, 0.45, -0.65);
+    head.add(box(0.07, 0.07, 0.05, glow(0xff3b3b), -0.12, 0.05, -0.2), box(0.07, 0.07, 0.05, glow(0xff3b3b), 0.12, 0.05, -0.2));
+    const armL = limb(0.14, 0.5, 0.14, shell, -0.35, 0.55, -0.6), armR = limb(0.14, 0.5, 0.14, shell, 0.35, 0.55, -0.6);
+    armL.rotation.x = armR.rotation.x = -1.2; armL.add(box(0.22, 0.18, 0.3, dark, 0, -0.55, 0)); armR.add(box(0.22, 0.18, 0.3, dark, 0, -0.55, 0));
+    const tail = new THREE.Group(); tail.position.set(0, 0.55, 0.5);
+    let seg = tail; for (let i = 0; i < 4; i++) { const p = new THREE.Group(); p.position.set(0, i ? 0.28 : 0, i ? 0.05 : 0); p.rotation.x = -0.55; p.add(box(0.18, 0.3, 0.18, shell, 0, 0.15, 0)); seg.add(p); seg = p; }
+    seg.add(new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.3, 5), dark).translateY(0.4).rotateX(-0.6));
+    const legL = limb(0.08, 0.45, 0.08, dark, -0.4, 0.45, 0), legR = limb(0.08, 0.45, 0.08, dark, 0.4, 0.45, 0);
+    legL.rotation.z = 0.7; legR.rotation.z = -0.7;
+    g.add(body, head, armL, armR, tail, legL, legR); g.userData = { body, head, armL, armR, legL, legR, tail, mat: shell, quad: true }; return g;
   },
   archer() { return MESH.skeleton(); },
   mage() { return MESH.skeleton(); },
@@ -149,10 +163,11 @@ function ownMaterial(mesh) {
   mesh.traverse((o) => { if (o.isMesh && o.material && o.material.color && o.material.color.equals(base.color) && o.material.type === base.type) o.material = own; });
   mesh.userData.mat = own; return [own];
 }
-function buildMob(type, size = 2) {
+export const lookOf = (G, type) => (G.theme && G.theme.looks[type]) || {};
+function buildMob(type, size = 2, look = {}) {
   const def = MOBS[type]; let mesh = null;
-  if (def.model && modelsOk) mesh = makeCharacter(def.model.kind, { height: def.h, weapon: def.model.weapon, offhand: def.model.offhand, tint: def.model.tint });
-  if (!mesh) { mesh = MESH[type](); mesh.userData.flashMats = ownMaterial(mesh); }
+  if (def.model && modelsOk) mesh = makeCharacter(def.model.kind, { height: def.h, weapon: def.model.weapon, offhand: def.model.offhand, tint: look.tint || def.model.tint });
+  if (!mesh) { mesh = MESH[type](); mesh.userData.flashMats = ownMaterial(mesh); if (look.tint && mesh.userData.mat) mesh.userData.mat.color.multiply(new THREE.Color(look.tint)).lerp(new THREE.Color(look.tint), 0.5); }
   else mesh.userData.flashMats = mesh.userData.mats.filter((m) => m.emissive);
   const k = def.split ? SLIME_SIZE[size] : 1; mesh.scale.setScalar(k);
   return { mesh, h: def.h * k, r: def.r * k };
@@ -162,9 +177,9 @@ let nextMobId = 1;
 export function spawnMob(G, type, x, z, opts = {}) {
   const def = MOBS[type], lvl = G.mobLevel(), boost = opts.elite ? 1.4 : 1, size = opts.size ?? 2;
   const k = def.split ? [0.15, 0.4, 1][size] : 1;
-  const { mesh, h, r } = buildMob(type, size);
+  const look = lookOf(G, type), { mesh, h, r } = buildMob(type, size, look);
   const hp = def.hp * lvl.hp * boost * k;
-  const m = { id: nextMobId++, type, def, mesh, h, r, size, x, z, y: G.world.height(x, z), hp, maxHp: hp, dmg: def.dmg * lvl.dmg * (def.split ? 0.6 + 0.2 * size : 1), speed: def.speed * (0.92 + Math.random() * 0.16) * (def.split ? 1.3 - 0.15 * size : 1),
+  const m = { id: nextMobId++, type, def: look.name ? { ...def, name: look.name } : def, mesh, h, r, size, x, z, y: G.world.height(x, z), hp, maxHp: hp, dmg: def.dmg * lvl.dmg * (def.split ? 0.6 + 0.2 * size : 1), speed: def.speed * (0.92 + Math.random() * 0.16) * (def.split ? 1.3 - 0.15 * size : 1),
     atkT: 1 + Math.random(), state: "idle", t: Math.random() * 10, kx: 0, kz: 0, burnT: 0, burnDps: 0, flash: 0, yaw: Math.random() * 6.28, wanderT: 0, wx: x, wz: z,
     aggro: !!opts.aggro, target: null, coins: def.coins * lvl.coins * boost * (def.split ? 0.5 + 0.25 * size : 1), elite: opts.elite, tomb: opts.tomb, act: 0, actName: "", blinkT: 3 + Math.random() * 3 };
   mesh.position.set(x, m.y, z); G.scene.add(mesh); addBar(m); G.mobs.push(m);
@@ -173,10 +188,12 @@ export function spawnMob(G, type, x, z, opts = {}) {
 }
 export function spawnBoss(G, kind, level, x, z) {
   // tougher with more players, so friends still have to work for it
-  const def = BOSSES[kind], mesh = BOSS_MESH[kind](), players = G.targets().length, mult = (1 + 0.7 * (level - 1)) * G.diff.hp * (1 + 0.5 * (players - 1));
+  const bl = (G.theme && G.theme.bosses[kind]) || {}, def = { ...BOSSES[kind], name: bl.name || BOSSES[kind].name }, mesh = BOSS_MESH[kind](), players = G.targets().length;
+  if (bl.tint && mesh.userData.mat) mesh.userData.mat.color.multiply(new THREE.Color(bl.tint)).lerp(new THREE.Color(bl.tint), 0.35);
+  const wm = G.theme ? G.theme.mult : 1, mult = (1 + 0.7 * (level - 1)) * G.diff.hp * wm * (1 + 0.5 * (players - 1));
   mesh.userData.flashMats = ownMaterial(mesh);
-  const m = { id: nextMobId++, type: kind, def, mesh, h: def.h, r: def.r, boss: true, level, x, z, y: G.world.height(x, z), hp: def.hp * mult, maxHp: def.hp * mult, dmg: def.dmg * (1 + 0.25 * (level - 1)) * G.diff.dmg, speed: def.speed,
-    atkT: 2.5, state: "chase", st: 0, t: 0, kx: 0, kz: 0, burnT: 0, burnDps: 0, flash: 0, yaw: 0, aggro: true, coins: def.coins * level, summonT: 8, sub: 0, act: 0, actName: "" };
+  const m = { id: nextMobId++, type: kind, def, mesh, h: def.h, r: def.r, boss: true, level, x, z, y: G.world.height(x, z), hp: def.hp * mult, maxHp: def.hp * mult, dmg: def.dmg * (1 + 0.25 * (level - 1)) * G.diff.dmg * (0.6 + 0.4 * wm), speed: def.speed,
+    atkT: 2.5, state: "chase", st: 0, t: 0, kx: 0, kz: 0, burnT: 0, burnDps: 0, flash: 0, yaw: 0, aggro: true, coins: def.coins * level * wm, summonT: 8, sub: 0, act: 0, actName: "" };
   mesh.position.set(x, m.y, z); G.scene.add(mesh); G.mobs.push(m);
   sfx.roar([x, z]);
   return m;
@@ -519,11 +536,13 @@ export function applyMobSnapshot(G, list) {
     let m = G.mobs.find((x) => x.id === s.i);
     if (!m) {
       if (BOSSES[s.t]) {
-        const def = BOSSES[s.t], mesh = BOSS_MESH[s.t](); mesh.userData.flashMats = ownMaterial(mesh);
+        const bl = (G.theme && G.theme.bosses[s.t]) || {}, def = { ...BOSSES[s.t], name: bl.name || BOSSES[s.t].name }, mesh = BOSS_MESH[s.t]();
+        if (bl.tint && mesh.userData.mat) mesh.userData.mat.color.multiply(new THREE.Color(bl.tint)).lerp(new THREE.Color(bl.tint), 0.35);
+        mesh.userData.flashMats = ownMaterial(mesh);
         m = { id: s.i, type: s.t, def, mesh, h: def.h, r: def.r, boss: true, level: s.l, x: s.x, z: s.z, y: s.y, yaw: s.r, t: 0, state: s.s, act: s.a, puppet: true }; sfx.roar([s.x, s.z]);
       } else {
-        const { mesh, h, r } = buildMob(s.t, s.z2);
-        m = { id: s.i, type: s.t, def: MOBS[s.t], mesh, h, r, size: s.z2, x: s.x, z: s.z, y: s.y, yaw: s.r, t: Math.random() * 10, state: s.s, act: s.a, elite: !!s.e, puppet: true, speed: MOBS[s.t].speed }; addBar(m);
+        const look = lookOf(G, s.t), { mesh, h, r } = buildMob(s.t, s.z2, look);
+        m = { id: s.i, type: s.t, def: look.name ? { ...MOBS[s.t], name: look.name } : MOBS[s.t], mesh, h, r, size: s.z2, x: s.x, z: s.z, y: s.y, yaw: s.r, t: Math.random() * 10, state: s.s, act: s.a, elite: !!s.e, puppet: true, speed: MOBS[s.t].speed }; addBar(m);
       }
       m.mesh.position.set(s.x, s.y, s.z); G.scene.add(m.mesh); G.mobs.push(m);
     }

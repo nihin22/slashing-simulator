@@ -8,6 +8,7 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 
 - Play alone or **with friends**: press "Spil med venner" and give them the five-letter code. It is peer-to-peer (PeerJS): the host's browser runs the monsters, and the host should keep the game window open and in front.
 - **The goal:** each of the three bosses drops its heart (Stone heart, Shadow heart, Fire heart). Put all three in the **lighthouse** on the coast and light it. That calls **Havets Vogter**, the last boss, which knows all the other bosses' tricks. Beat it and you escape the island. The chests, power-ups, weapons and armour are what make you strong enough.
+- **Worlds:** winning a world unlocks the next, harder one: Den Grønne Ø (forest), Ørkenøen (desert: cactuses, scorpions, mummies) and Frostøen (snow: ice wolves, yetis, frost skeletons). Each has its own colours, monsters and versions of the bosses, and pays more coins. Unlocked worlds are remembered in your own browser.
 - Pick a **difficulty** (Easy, Normal, Hard, Nightmare) when you start.
 - Slash monsters to get **coins**. Monsters only attack when you come within their range. Skeleton archers and mages shoot from a distance, but not very precisely.
 - Spend coins on **chests**: 20, 60, 150 or 300 coins. The dearer the chest, the better the odds of rare, epic and legendary **power-ups**. Power-ups stack without limit. Tab shows yours, all power-ups in the game and the chest odds.
@@ -41,7 +42,7 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 ## Privacy
 
 - No login, no database, no cookies, no analytics. Nothing about you is stored on a server, shared or sold.
-- Only your name and settings are kept in your own browser (local storage).
+- Only your name, settings and which worlds you have unlocked are kept in your own browser (local storage).
 - Multiplayer: PeerJS's free public server is only used to connect the players. After that, names, positions and fights go directly between the players' browsers and are not stored anywhere.
 - The page is served by GitHub Pages and three.js and PeerJS by unpkg. Like any website, they can see technical data such as your IP address.
 

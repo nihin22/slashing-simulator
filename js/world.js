@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CHESTS, chestDef } from "./powerups.js";
+import { WORLDS } from "./worlds.js";
 
 // ---------------------------------------------------------------- seeded random and value noise
 export function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
@@ -23,7 +24,8 @@ export const TOMB_TYPES = {
   bigslime: { name: "Kæmpeslim", desc: "Deler sig i mindre slim, når de dør", color: 0x5fcf5a },
 };
 
-export function createWorld(scene, seed, quality, { scatter = true } = {}) {
+export function createWorld(scene, seed, quality, { scatter = true, theme = WORLDS[0] } = {}) {
+  const T = theme;
   const R = rng(seed), hills = noise2(seed), coast = noise2(seed + 7), detail = noise2(seed + 13);
   function rawHeight(x, z) {
     const d = Math.hypot(x, z) / ISLAND_R + coast(x * 0.012, z * 0.012, 3) * 0.12;
@@ -62,15 +64,16 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
     const x = pos.getX(i), z = pos.getZ(i), y = height(x, z); pos.setY(i, y);
     const slope = Math.abs(height(x + 1.5, z) - y) + Math.abs(height(x, z + 1.5) - y);
     const v = detail(x * 0.15, z * 0.15, 1) * 0.04;
-    if (y < 1.1) c.setRGB(0.86 + v, 0.79 + v, 0.55);
-    else if (y > 22 || slope > 2.2) c.setRGB(0.47 + v, 0.46 + v, 0.44 + v);
-    else c.setRGB(0.36 + v, 0.6 + v * 2 - y * 0.004, 0.27);
+    const [sr, sg, sb] = T.ground.sand, [gr, gg, gb] = T.ground.grass, [rr, rg, rb] = T.ground.rock;
+    if (y < 1.1) c.setRGB(sr + v, sg + v, sb);
+    else if (y > 22 || slope > 2.2) c.setRGB(rr + v, rg + v, rb + v);
+    else c.setRGB(gr + v, gg + v * 2 - y * 0.004, gb + v);
     col.set([c.r, c.g, c.b], i * 3);
   }
   geo.setAttribute("color", new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
   const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
   ground.receiveShadow = true; scene.add(ground);
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshPhongMaterial({ color: 0x2f7fb5, transparent: true, opacity: 0.82, shininess: 80, specular: 0x88bbdd }));
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshPhongMaterial({ color: T.water, transparent: true, opacity: 0.82, shininess: 80, specular: 0x88bbdd }));
   water.rotation.x = -Math.PI / 2; water.position.y = -0.1; scene.add(water);
 
   // ---------------------------------------------------------------- colliders: circles (trees, rocks) in a grid, boxes (stalls)
@@ -114,9 +117,19 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
   }
 
   // ---------------------------------------------------------------- trees and rocks (instanced)
-  const nTrees = quality === "low" ? 1100 : 1700, trunkG = new THREE.CylinderGeometry(0.22, 0.32, 2.2, 6); trunkG.translate(0, 1.1, 0);
-  const leafG = mergeGeometries([new THREE.ConeGeometry(1.7, 3.2, 7).translate(0, 3.4, 0), new THREE.ConeGeometry(1.25, 2.4, 7).translate(0, 4.9, 0)]);
-  const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: 0x6b4a2f, flatShading: true }), nTrees);
+  const nTrees = quality === "low" ? 1100 : 1700;
+  let trunkG = new THREE.CylinderGeometry(0.22, 0.32, 2.2, 6); trunkG.translate(0, 1.1, 0);
+  let leafG = mergeGeometries([new THREE.ConeGeometry(1.7, 3.2, 7).translate(0, 3.4, 0), new THREE.ConeGeometry(1.25, 2.4, 7).translate(0, 4.9, 0)]);
+  let trunkColor = 0x6b4a2f;
+  if (T.tree === "cactus") {
+    // a cactus: a tall green body and two arms
+    trunkG = new THREE.CylinderGeometry(0.45, 0.5, 4.2, 8); trunkG.translate(0, 2.1, 0); trunkColor = 0x3f8a3a;
+    leafG = mergeGeometries([new THREE.CylinderGeometry(0.28, 0.3, 1.6, 7).translate(0.9, 2.8, 0), new THREE.CylinderGeometry(0.3, 0.3, 0.9, 7).rotateZ(Math.PI / 2).translate(0.5, 2.1, 0), new THREE.CylinderGeometry(0.26, 0.28, 1.3, 7).translate(-0.85, 2.3, 0), new THREE.CylinderGeometry(0.28, 0.28, 0.8, 7).rotateZ(Math.PI / 2).translate(-0.45, 1.7, 0)]);
+  } else if (T.tree === "snow") {
+    // a pine with snow on it
+    leafG = mergeGeometries([new THREE.ConeGeometry(1.7, 3.2, 7).translate(0, 3.4, 0), new THREE.ConeGeometry(1.25, 2.4, 7).translate(0, 4.9, 0), new THREE.ConeGeometry(0.75, 1.2, 7).translate(0, 6.0, 0)]);
+  }
+  const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: trunkColor, flatShading: true }), nTrees);
   const leaves = new THREE.InstancedMesh(leafG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), nTrees);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s3 = new THREE.Vector3(), p3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const treeSpots = [];
@@ -127,7 +140,7 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
     if (hills(x * 0.03 + 50, z * 0.03) < -0.15 && R() < 0.8) continue; // forests and clearings
     const sc = 0.8 + R() * 0.7; q.setFromAxisAngle(up, R() * 6.28); s3.set(sc, sc * (0.85 + R() * 0.4), sc); p3.set(x, height(x, z) - 0.15, z);
     m4.compose(p3, q, s3); trunks.setMatrixAt(placed, m4); leaves.setMatrixAt(placed, m4);
-    leaves.setColorAt(placed, c.setHSL(0.27 + R() * 0.08, 0.5 + R() * 0.2, 0.26 + R() * 0.1));
+    const [lh, lhv, ls, ll] = T.leaf; leaves.setColorAt(placed, T.tree === "snow" && R() < 0.6 ? c.setRGB(0.88 + R() * 0.1, 0.92 + R() * 0.06, 0.98) : c.setHSL(lh + R() * lhv, ls + R() * 0.2, ll + R() * 0.1));
     addCircle(x, z, 0.45 * sc, 6 * sc); treeSpots.push([x, z]); placed++;
   }
   trunks.count = leaves.count = placed; trunks.castShadow = leaves.castShadow = true; scene.add(trunks, leaves);
@@ -292,10 +305,10 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
   const mg = mapCanvas.getContext("2d"), img = mg.createImageData(256, 256);
   for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
     const x = (i / 256 - 0.5) * SIZE, z = (j / 256 - 0.5) * SIZE, h = height(x, z), o = (j * 256 + i) * 4;
-    const rgb = Math.hypot(x - lighthouse.x, z - lighthouse.z) < 3.5 ? [255, 255, 255] : h < -0.1 ? [47, 110, 160] : h < 1.1 ? [219, 201, 140] : h > 22 ? [130, 128, 124] : [80 - h, 150 - h * 2, 70];
+    const rgb = Math.hypot(x - lighthouse.x, z - lighthouse.z) < 3.5 ? [255, 255, 255] : h < -0.1 ? [47, 110, 160] : h < 1.1 ? T.ground.sand.map((v) => v * 255) : h > 22 ? T.ground.rock.map((v) => v * 255) : T.ground.grass.map((v) => v * 230 - h);
     img.data.set([...rgb, 255], o);
   }
   mg.putImageData(img, 0, 0);
 
-  return { seed, lighthouse, height, collide, solidAt, lineBlocked, addChest, addTomb, scatterNew, spawnApples, takeApple, appleList, randomLand, onLand, nearVillage, village, villages, smiths, statues, chests, tombs, lanterns, villageLights, water, mapCanvas, CHESTS };
+  return { seed, theme: T, lighthouse, height, collide, solidAt, lineBlocked, addChest, addTomb, scatterNew, spawnApples, takeApple, appleList, randomLand, onLand, nearVillage, village, villages, smiths, statues, chests, tombs, lanterns, villageLights, water, mapCanvas, CHESTS };
 }
