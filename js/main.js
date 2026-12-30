@@ -55,7 +55,7 @@ let S = stats(P.n, P.weapon, P.armor);
 const restat = () => { const old = S.maxHp; S = stats(P.n, P.weapon, P.armor); if (S.maxHp > old) P.hp += S.maxHp - old; P.hp = Math.min(P.hp, S.maxHp); };
 const G = {
   scene, camera, world: null, player: P, mobs: [], hazards: [], time: 0, day: 1, tod: 25, night: false, paused: true, started: false,
-  mode: "solo", myId: "host", diffKey: "normal", diff: DIFFICULTY.normal, remotes: {}, stats: { kills: 0, bosses: 0, chests: 0, coins: 0 },
+  mode: "solo", myId: "host", hearts: { got: [], placed: [], lit: false }, diffKey: "normal", diff: DIFFICULTY.normal, remotes: {}, stats: { kills: 0, bosses: 0, chests: 0, coins: 0 },
   get isHost() { return G.mode !== "client"; },
   mobLevel() { const d = G.day - 1 + (G.night ? 0.6 : 0); return { hp: (1 + 0.45 * d) * G.diff.hp, dmg: (1 + 0.2 * d) * G.diff.dmg, coins: (1 + 0.25 * d) * G.diff.coins }; },
   targets() { const list = [{ id: G.myId, pos: P.pos, yaw: P.yaw, alive: !P.dead && G.started }]; for (const [id, r] of Object.entries(G.remotes)) list.push({ id, pos: r.pos, yaw: r.yaw, alive: !r.dead }); return list; },
@@ -175,7 +175,14 @@ G.killMob = (m, opts = {}) => {
     const kids = splitSlime(G, m); m.tomb.alive += kids.length - 1;
     if (m.tomb.alive <= 0) { const ch = world.addChest(m.tomb.x + 2, m.tomb.z + 2, "reward"); broadcast({ t: "ev", e: "add", chests: [chestSpec(ch)], tombs: [] }); bannerAll(`${TOMB_TYPES[m.tomb.type].name} er besejret!`, "En gylden kiste er dukket op ved graven."); }
   } else splitSlime(G, m);
+  if (m.boss && m.def.final) {
+    clearHazards(G); broadcast({ t: "ev", e: "clearhz" });
+    if (!dieAnim(G, m)) { const i = G.mobs.indexOf(m); if (i >= 0) G.mobs.splice(i, 1); }
+    broadcast({ t: "ev", ...ev }); onKill(ev);
+    setTimeout(() => { broadcast({ t: "ev", e: "win" }); win(); }, 2500); return;
+  }
   if (m.boss) {
+    if (!G.hearts.got.includes(m.type)) { G.hearts.got.push(m.type); const hv = { e: "heart", kind: m.type, got: G.hearts.got }; broadcast({ t: "ev", ...hv }); setTimeout(() => onHeart(hv), 1500); }
     clearHazards(G); broadcast({ t: "ev", e: "clearhz" });
     const a = world.addChest(m.x, m.z, "reward"), b = world.addChest(m.x + 2.5, m.z, "reward");
     broadcast({ t: "ev", e: "add", chests: [chestSpec(a), chestSpec(b)], tombs: [] });
@@ -277,6 +284,7 @@ function nearestInteract() {
   for (const c of world.chests) { if (c.open) continue; const d = Math.hypot(c.x - P.pos.x, c.z - P.pos.z); if (d < bd) { bd = d; best = { kind: "chest", c }; } }
   for (const t of world.tombs) { if (t.used) continue; const d = Math.hypot(t.x - P.pos.x, t.z - P.pos.z); if (d < bd + 0.4) { bd = d; best = { kind: "tomb", t }; } }
   for (const s of world.smiths) if (Math.hypot(s.x - P.pos.x, s.z + 0.8 - P.pos.z) < 3.4) best = { kind: "smith" };
+  if (Math.hypot(world.lighthouse.x - P.pos.x, world.lighthouse.z - P.pos.z) < 8.5) best = { kind: "lighthouse" };
   return best;
 }
 function interact() {
@@ -288,6 +296,41 @@ function interact() {
   } else if (it.kind === "tomb") {
     if (G.isHost) hostWakeTomb(it.t.id, G.myId); else sendHost({ t: "ev", e: "tomb", id: it.t.id });
   } else if (it.kind === "smith") openShop();
+  else if (it.kind === "lighthouse") { if (G.isHost) hostLighthouse(G.myId); else sendHost({ t: "ev", e: "lh" }); }
+}
+// ---------------------------------------------------------------- the goal: three boss hearts in the lighthouse call the last boss; beat it to escape
+const HEARTS = { colossus: { name: "Stenhjertet", color: 0xff9a2a }, witch: { name: "Skyggehjertet", color: 0xc06bff }, firetroll: { name: "Ildhjertet", color: 0xff4a1a } };
+function hostLighthouse(by) {
+  const H = G.hearts;
+  if (H.got.length > H.placed.length) { H.placed = H.got.slice(); const ev = { e: "placed", placed: H.placed, by }; broadcast({ t: "ev", ...ev }); onPlaced(ev); return; }
+  if (H.placed.length === 3 && !H.lit && !G.mobs.some((m) => m.def.final)) {
+    H.lit = true; const L = world.lighthouse;
+    let x = L.x * 0.9, z = L.z * 0.9; for (let t = 0; t < 30 && !world.onLand(x, z, 0.8, 30); t++) { x *= 0.97; z *= 0.97; }
+    spawnBoss(G, "warden", 1, x, z);
+    const ev = { e: "lit", by }; broadcast({ t: "ev", ...ev }); onLit(ev);
+  }
+}
+function onHeart(ev) {
+  G.hearts.got = ev.got; const h = HEARTS[ev.kind];
+  banner(`I fik ${h.name}!`, ev.got.length < 3 ? `Bring det til fyrtårnet ved kysten (hvidt på kortet). ${ev.got.length} af 3 hjerter.` : "Alle tre hjerter! Sæt dem i fyrtårnet, og tænd det.");
+  sfx.powerup("legendary");
+}
+function onPlaced(ev) {
+  G.hearts.placed = ev.placed; showSockets();
+  if (Math.hypot(world.lighthouse.x - P.pos.x, world.lighthouse.z - P.pos.z) < 40) sfx.powerup("epic");
+  toast(ev.placed.length < 3 ? `${nameOf(ev.by)} satte hjerterne i fyrtårnet. ${ev.placed.length} af 3.` : "Alle tre hjerter sidder i fyrtårnet. Tænd det, når I er klar til den sidste kamp.", "good");
+}
+function showSockets() { G.hearts.placed.forEach((k, i) => { const gem = world.lighthouse.sockets[i]; if (gem) { gem.visible = true; gem.material.color.setHex(HEARTS[k].color); } }); }
+function onLit() {
+  G.hearts.lit = true; const L = world.lighthouse; L.lamp.material.color.setHex(0xfff2a0); L.beam.intensity = 4;
+  banner("Fyrtårnet er tændt!", "Havets Vogter stiger op af havet. Besejr den, og I slipper væk fra øen."); sfx.roar([L.x, L.z]);
+}
+function win() {
+  if (!$("dead").hidden) return;
+  G.paused = true; document.exitPointerLock(); sfx.victory(); setMusic("off");
+  $("dead-title").textContent = "I slap væk!";
+  $("dead-by").textContent = `Fyrtårnet lyste jer hjem. Det tog ${G.day} ${G.day === 1 ? "dag" : "dage"} på ${G.diff.name.toLowerCase()}.`;
+  fillStats(); $("dead").hidden = false; $("hud").hidden = true; $("b-same").hidden = G.mode === "client";
 }
 function hostOpenChest(id, by) {
   const c = world.chests.find((x) => x.id === id); if (!c || c.open) return;
@@ -464,13 +507,14 @@ function onHostData(id, d) {
   if (!d) return;
   if (d.t === "hello") {
     const r = remoteFor(id, d.name); r.name = d.name;
-    sendTo(id, { t: "welcome", id, seed, diff: G.diffKey, day: G.day, tod: G.tod, night: G.night, chests: world.chests.filter((c) => !c.open).map(chestSpec), tombs: world.tombs.map(tombSpec) });
+    sendTo(id, { t: "welcome", id, seed, diff: G.diffKey, day: G.day, tod: G.tod, night: G.night, chests: world.chests.filter((c) => !c.open).map(chestSpec), tombs: world.tombs.map(tombSpec), hearts: G.hearts });
     bannerAll(`${d.name} er med!`, ""); renderCode();
   } else if (d.t === "st") applyRemoteState(id, d.s);
   else if (d.t === "ev") {
     if (d.e === "hit") { const m = G.mobs.find((x) => x.id === d.id); if (m) { G.hurtMob(m, d.d, { by: id }); if (d.f && !m.dead) { m.burnT = 3; m.burnDps = d.f; } if (d.kx && !m.boss && !m.dead) { m.kx += d.kx; m.kz += d.kz; } } }
     else if (d.e === "open") hostOpenChest(d.id, id);
     else if (d.e === "tomb") hostWakeTomb(d.id, id);
+    else if (d.e === "lh") hostLighthouse(id);
   }
 }
 function joinGame(code) {
@@ -490,7 +534,7 @@ function onClientData(d) {
   if (!d) return;
   if (d.t === "welcome") {
     seed = d.seed; G.diffKey = d.diff; G.diff = DIFFICULTY[d.diff] || DIFFICULTY.normal; G.day = d.day; G.tod = d.tod; G.night = d.night;
-    swapWorldTo(d.seed); buildWorld(false); onAdd({ chests: d.chests, tombs: d.tombs }); beginPlay();
+    swapWorldTo(d.seed); buildWorld(false); onAdd({ chests: d.chests, tombs: d.tombs }); G.hearts = d.hearts; showSockets(); if (d.hearts.lit) onLit(); beginPlay();
     banner(`Du er med i ${G.code}`, `Sværhedsgrad: ${G.diff.name}. Dag ${G.day}.`);
   } else if (d.t === "snap") {
     if (!world) return;
@@ -515,6 +559,10 @@ function onEvent(d) {
     case "banner": banner(d.title, d.sub); break;
     case "hurt": G.damagePlayer(d.d, d.src || null, d.n, !!d.c); break;
     case "over": gameOver(); break;
+    case "heart": setTimeout(() => onHeart(d), 1500); break;
+    case "placed": onPlaced(d); break;
+    case "lit": onLit(d); break;
+    case "win": win(); break;
   }
 }
 G.hz = (spec) => { makeHazard(G, spec); broadcast({ t: "ev", e: "hz", h: spec }); };
@@ -703,13 +751,14 @@ function updateHUD(dt) {
   $("hp-fill").style.width = (clamp(P.hp / S.maxHp, 0, 1) * 100) + "%"; txt("hp-text", `${Math.ceil(Math.max(0, P.hp))} / ${Math.round(S.maxHp)}`);
   $("st-fill").style.width = (clamp(P.stamina / S.stamina, 0, 1) * 100) + "%";
   txt("coins", `${P.coins} mønter`); txt("potions", P.potions ? `${P.potions} eliksir (Q)` : "");
-  txt("day", `Dag ${G.day}`); txt("clock", G.night ? `Morgen om ${fmt(CYCLE - G.tod)}` : `Nat om ${fmt(DAY_LEN - G.tod)}`);
+  txt("day", `Dag ${G.day}`); txt("goal", G.hearts.lit ? "Mål: besejr Havets Vogter" : `Mål: bosshjerter ${G.hearts.got.length}/3, så fyrtårnet`); txt("clock", G.night ? `Morgen om ${fmt(CYCLE - G.tod)}` : `Nat om ${fmt(DAY_LEN - G.tod)}`);
   $("clock").className = G.night ? "night" : "";
   const it = nearestInteract();
   let pr = "";
   if (it?.kind === "chest") { const d = chestDef(it.c.tier); pr = it.c.golden ? "[E] Åbn den gyldne kiste (gratis)" : `[E] Åbn ${d.name.toLowerCase()}n (${chestPrice(it.c)} mønter)`; }
   else if (it?.kind === "tomb") pr = `[E] Væk ${TOMB_TYPES[it.t.type].name.toLowerCase()}: ${TOMB_TYPES[it.t.type].desc.toLowerCase()}`;
   else if (it?.kind === "smith") pr = "[E] Køb våben og rustning hos smeden";
+  else if (it?.kind === "lighthouse") { const H = G.hearts; pr = H.got.length > H.placed.length ? "[E] Sæt bosshjerterne i fyrtårnet" : H.placed.length === 3 && !H.lit ? "[E] Tænd fyrtårnet og kald Havets Vogter frem" : H.lit ? "Fyrtårnet er tændt" : `Fyrtårnet mangler ${3 - H.placed.length} bosshjerter. Bosserne bærer dem.`; }
   txt("prompt", P.dead ? "" : pr);
   const boss = G.mobs.find((m) => m.boss && !m.dying);
   $("bossbar").hidden = !boss;
@@ -726,6 +775,7 @@ function updateMinimap(dt) {
   const W = 170, k = W / SIZE, X = (x) => (x + SIZE / 2) * k, Z = (z) => (z + SIZE / 2) * k;
   mm.drawImage(world.mapCanvas, 0, 0, W, W);
   if (G.night) { mm.fillStyle = "rgba(10,15,40,.35)"; mm.fillRect(0, 0, W, W); }
+  if (G.hearts.lit) { mm.fillStyle = "#fff2a0"; mm.beginPath(); mm.arc(X(world.lighthouse.x), Z(world.lighthouse.z), 5, 0, 6.28); mm.fill(); }
   mm.fillStyle = "#fff"; for (const v of world.villages) mm.fillRect(X(v.x) - 3, Z(v.z) - 3, 6, 6);
   const chestCol = ["#c98a4a", "#b0b8c4", "#eef4ff", "#ffd23a"];
   for (const c of world.chests) { if (c.open) continue; mm.fillStyle = c.golden ? "#ff9a1a" : chestCol[c.tier]; const s = c.golden || c.tier >= 2 ? 3 : 2; mm.fillRect(X(c.x) - s / 2, Z(c.z) - s / 2, s, s); }
@@ -751,12 +801,15 @@ function gameOver(by) {
   if (by) deadBy = by;
   G.paused = true; document.exitPointerLock(); setMusic("off");
   $("dead-by").textContent = online() ? `Hele holdet faldt på dag ${G.day}.` : `${deadBy || "Noget"} fik ram på dig på dag ${G.day}.`;
-  const total = Object.values(P.n).reduce((a, b) => a + b, 0);
-  const rows = [["Sværhedsgrad", G.diff.name], ["Dage overlevet", G.day], ["Monstre nakket", G.stats.kills], ["Bosser besejret", G.stats.bosses], ["Kister åbnet", G.stats.chests], ["Power-ups", total], ["Mønter samlet", G.stats.coins], ["Våben", P.weapon.name], ["Rustning", P.armor.name]];
-  const box = $("dead-stats"); box.textContent = "";
-  for (const [a, b] of rows) { const l = document.createElement("span"); l.textContent = a; const v = document.createElement("b"); v.textContent = b; box.append(l, v); }
+  fillStats();
   $("dead").hidden = false; $("hud").hidden = true;
   $("b-same").hidden = G.mode === "client";
+}
+function fillStats() {
+  const total = Object.values(P.n).reduce((a, b) => a + b, 0);
+  const rows = [["Sværhedsgrad", G.diff.name], ["Dage", G.day], ["Bosshjerter", `${G.hearts.got.length} af 3`], ["Monstre nakket", G.stats.kills], ["Bosser besejret", G.stats.bosses], ["Kister åbnet", G.stats.chests], ["Power-ups", total], ["Mønter samlet", G.stats.coins], ["Våben", P.weapon.name], ["Rustning", P.armor.name]];
+  const box = $("dead-stats"); box.textContent = "";
+  for (const [a, b] of rows) { const l = document.createElement("span"); l.textContent = a; const v = document.createElement("b"); v.textContent = b; box.append(l, v); }
 }
 $("b-again").onclick = () => { location.href = location.pathname; };
 $("b-same").onclick = () => { location.href = location.pathname + "?seed=" + seed; };
@@ -781,7 +834,7 @@ function startGame(withFriends) {
   readMenu(); initAudio();
   if (withFriends) { if (typeof Peer === "undefined") { toast("Multiplayer kunne ikke indlæses. Du spiller alene.", "bad"); } else startHosting(); }
   G.tod = 25; beginPlay();
-  banner("Dag 1", withFriends ? "Giv dine venner koden øverst til venstre." : "Nak monstre for mønter, og åbn kister for power-ups. Bosserne kommer fra 3. nat.");
+  banner("Dag 1", withFriends ? "Giv dine venner koden til højre. Målet: tre bosshjerter i fyrtårnet." : "Bliv stærk nok til bosserne. Deres tre hjerter tænder fyrtårnet, og så kan du slippe væk.");
 }
 $("b-solo").onclick = () => startGame(false);
 $("b-host").onclick = () => startGame(true);

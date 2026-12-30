@@ -7,6 +7,7 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 ## How it works
 
 - Play alone or **with friends**: press "Spil med venner" and give them the five-letter code. It is peer-to-peer (PeerJS): the host's browser runs the monsters, and the host should keep the game window open and in front.
+- **The goal:** each of the three bosses drops its heart (Stone heart, Shadow heart, Fire heart). Put all three in the **lighthouse** on the coast and light it. That calls **Havets Vogter**, the last boss, which knows all the other bosses' tricks. Beat it and you escape the island. The chests, power-ups, weapons and armour are what make you strong enough.
 - Pick a **difficulty** (Easy, Normal, Hard, Nightmare) when you start.
 - Slash monsters to get **coins**. Monsters only attack when you come within their range. Skeleton archers and mages shoot from a distance, but not very precisely.
 - Spend coins on **chests**: 20, 60, 150 or 300 coins. The dearer the chest, the better the odds of rare, epic and legendary **power-ups**. Power-ups stack without limit. Tab shows yours, all power-ups in the game and the chest odds.

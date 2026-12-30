@@ -46,7 +46,7 @@
         <li><b>Kister</b> (<b>E</b>) koster 20, 60, 150 eller 300 mønter. Jo dyrere, jo bedre chance for sjældne <b>power-ups</b>. De kan stables uendeligt.</li>
         <li><b>Gravsten</b> (<b>E</b>) vækker 3 ens monstre: gravvogtere, spøgelser, sprængskeletter, bueskytter eller kæmpeslim. Besejr dem for en gylden kiste.</li>
         <li>Spis <b>æbler</b> under træerne for at få liv. <b>Smedene</b> i landsbyerne sælger våben, rustning og livseliksir (<b>Q</b>).</li>
-        <li>Fra 3. nat kommer der en <b>boss</b> hver nat.</li>
+        <li>Fra 3. nat kommer der en <b>boss</b> hver nat. Hver af de tre bosser taber et <b>hjerte</b>. Sæt alle tre i <b>fyrtårnet</b> ved kysten, tænd det, og besejr <b>Havets Vogter</b> for at slippe væk fra øen.</li>
         <li><b>Tab</b> viser power-ups, <b>Esc</b> pause og indstillinger, <b>M</b> musik til/fra.</li>
       </ul>
     </details>
@@ -63,7 +63,7 @@
 </div>
 
 <div id="hud" hidden>
-  <div id="topleft"><span id="day"></span><span id="clock"></span><div id="powers"></div></div>
+  <div id="topleft"><span id="day"></span><span id="clock"></span><span id="goal"></span><div id="powers"></div></div>
   <div id="netinfo"></div>
   <canvas id="minimap" width="170" height="170"></canvas>
   <div id="bossbar" hidden><b id="boss-name"></b><div class="bar"><div id="boss-fill"></div></div></div>
@@ -132,7 +132,7 @@
 
 <div id="dead" class="screen dim" hidden>
   <div class="menu-card">
-    <h2>Du døde</h2>
+    <h2 id="dead-title">Du døde</h2>
     <p class="tag" id="dead-by"></p>
     <div id="dead-stats"></div>
     <button id="b-again" class="primary big">Ny ø</button>

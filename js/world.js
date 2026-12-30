@@ -179,6 +179,43 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
     const light = new THREE.PointLight(0xffc070, 0, 30, 1.6); light.position.set(v.x, v.y + 4, v.z); scene.add(light); villageLights.push(light);
   }
 
+  // ---------------------------------------------------------------- the lighthouse on the coast: put the three boss hearts in it to call the last boss
+  let lh = null, lhScore = Infinity;
+  for (let t = 0; t < 400; t++) {
+    const a = R() * Math.PI * 2, d = ISLAND_R * (0.55 + R() * 0.4), x = Math.cos(a) * d, z = Math.sin(a) * d, h = height(x, z);
+    if (h < 2 || h > 9 || nearVillage(x, z, 40)) continue;
+    let slope = 0; for (const [ox, oz] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) slope += Math.abs(height(x + ox, z + oz) - h);
+    const sea = height(x * 1.12, z * 1.12) < 0 ? 0 : 6; // right by the sea
+    const score = slope + sea + Math.abs(h - 4) * 0.3; if (score < lhScore) { lhScore = score; lh = { x, z }; }
+  }
+  if (!lh) lh = { x: village.x + 60, z: village.z };
+  const lighthouse = { x: lh.x, z: lh.z, y: height(lh.x, lh.z), sockets: [] };
+  {
+    const g = new THREE.Group(); g.position.set(lighthouse.x, lighthouse.y, lighthouse.z); scene.add(g);
+    const white = new THREE.MeshLambertMaterial({ color: 0xf2efe6, flatShading: true }), red = new THREE.MeshLambertMaterial({ color: 0xc23b2b, flatShading: true }), dark = new THREE.MeshLambertMaterial({ color: 0x3a3f47, flatShading: true });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 1.2, 10), dark); base.position.y = 0.6; base.receiveShadow = base.castShadow = true; g.add(base);
+    for (let i = 0; i < 6; i++) { const seg = new THREE.Mesh(new THREE.CylinderGeometry(2.0 - i * 0.18, 2.18 - i * 0.18, 2.4, 10), i % 2 ? red : white); seg.position.y = 1.2 + 1.2 + i * 2.4; seg.castShadow = true; g.add(seg); }
+    const top = 1.2 + 6 * 2.4;
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 0.3, 10), dark); deck.position.y = top + 0.15; g.add(deck);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.9, 12, 10), new THREE.MeshBasicMaterial({ color: 0x555555 })); lamp.position.y = top + 1.1; g.add(lamp);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.5, 1.4, 10), red); roof.position.y = top + 2.4; g.add(roof);
+    // three sockets on the plinth by the door, one per heart
+    const sockG = new THREE.CylinderGeometry(0.35, 0.45, 1.1, 8);
+    for (let i = 0; i < 3; i++) {
+      const a = -0.5 + i * 0.5, x = Math.sin(a) * 4.2, z = Math.cos(a) * 4.2;
+      const pillar = new THREE.Mesh(sockG, dark); pillar.position.set(x, 0.55, z); pillar.castShadow = true; g.add(pillar);
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.32), new THREE.MeshBasicMaterial({ color: 0x222222 })); gem.position.set(x, 1.45, z); gem.visible = false; g.add(gem);
+      lighthouse.sockets.push(gem);
+    }
+    lighthouse.lamp = lamp; lighthouse.door = { x: lighthouse.x + Math.sin(0) * 4.2, z: lighthouse.z + 4.2 };
+    lighthouse.beam = new THREE.PointLight(0xfff2a0, 0, 120, 1.2); lighthouse.beam.position.set(lighthouse.x, lighthouse.y + top + 1.1, lighthouse.z); scene.add(lighthouse.beam);
+    // clear trees and rocks off the spot
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    treeSpots.forEach(([x, z], i) => { if (Math.hypot(x - lighthouse.x, z - lighthouse.z) < 9) { trunks.setMatrixAt(i, zero); leaves.setMatrixAt(i, zero); } });
+    for (const [k, list] of grid) grid.set(k, list.filter((o) => Math.hypot(o.x - lighthouse.x, o.z - lighthouse.z) > 9));
+    addCircle(lighthouse.x, lighthouse.z, 3.4);
+  }
+
   // ---------------------------------------------------------------- chests (four price levels plus the free golden reward) and tombstones
   const chestG = { base: new THREE.BoxGeometry(1.1, 0.6, 0.75), lid: new THREE.BoxGeometry(1.14, 0.25, 0.79), band: new THREE.BoxGeometry(1.16, 0.08, 0.81), lock: new THREE.BoxGeometry(0.18, 0.22, 0.05) };
   const lockM = new THREE.MeshLambertMaterial({ color: 0xf2c440, emissive: 0x332200 }), chestMats = new Map();
@@ -225,10 +262,10 @@ export function createWorld(scene, seed, quality, { scatter = true } = {}) {
   const mg = mapCanvas.getContext("2d"), img = mg.createImageData(256, 256);
   for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
     const x = (i / 256 - 0.5) * SIZE, z = (j / 256 - 0.5) * SIZE, h = height(x, z), o = (j * 256 + i) * 4;
-    const rgb = h < -0.1 ? [47, 110, 160] : h < 1.1 ? [219, 201, 140] : h > 22 ? [130, 128, 124] : [80 - h, 150 - h * 2, 70];
+    const rgb = Math.hypot(x - lighthouse.x, z - lighthouse.z) < 3.5 ? [255, 255, 255] : h < -0.1 ? [47, 110, 160] : h < 1.1 ? [219, 201, 140] : h > 22 ? [130, 128, 124] : [80 - h, 150 - h * 2, 70];
     img.data.set([...rgb, 255], o);
   }
   mg.putImageData(img, 0, 0);
 
-  return { seed, height, collide, addChest, addTomb, scatterNew, spawnApples, takeApple, appleList, randomLand, onLand, nearVillage, village, villages, smiths, chests, tombs, lanterns, villageLights, water, mapCanvas, CHESTS };
+  return { seed, lighthouse, height, collide, addChest, addTomb, scatterNew, spawnApples, takeApple, appleList, randomLand, onLand, nearVillage, village, villages, smiths, chests, tombs, lanterns, villageLights, water, mapCanvas, CHESTS };
 }

@@ -93,6 +93,7 @@ export const BOSSES = {
   colossus: { name: "Stenkolossen", hp: 1800, dmg: 30, speed: 3.3, coins: 260, r: 2.2, reach: 4.8, h: 6.5, title: "Kæmpen af sten. Hop over hans chokbølger!" },
   witch: { name: "Skyggeheksen", hp: 1400, dmg: 18, speed: 4.4, coins: 300, r: 1.0, reach: 3, h: 3.6, title: "Hun teleporterer og skyder med kugler, der følger efter dig." },
   firetroll: { name: "Ildtrolden", hp: 2400, dmg: 32, speed: 4.3, coins: 380, r: 2.0, reach: 5, h: 5.5, title: "Ild fra munden og spring der efterlader flammer." },
+  warden: { name: "Havets Vogter", hp: 9000, dmg: 34, speed: 4.0, coins: 1500, r: 2.6, reach: 5.5, h: 8, final: true, title: "Øens sidste vogter. Besejr den, og I slipper væk." },
 };
 const BOSS_MESH = {
   colossus() {
@@ -122,6 +123,16 @@ const BOSS_MESH = {
     const breath = new THREE.Mesh(new THREE.ConeGeometry(4, 11, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     breath.rotation.x = -Math.PI / 2; breath.position.set(0, 0, -6); breath.visible = false; head.add(breath);
     g.add(body, head, armL, armR, legL, legR); g.userData = { body, head, armL, armR, legL, legR, mat: skin, breath }; return g;
+  },
+  warden() {
+    const g = new THREE.Group(), shell = lam(0x1f4f63), coral = lam(0x2f8f8a), eye = glow(0x7ff6ff), crown = lam(0xd9c27a, { emissive: 0x3a2a00 });
+    const body = box(3.4, 3.2, 2.2, shell, 0, 5.0, 0); body.add(box(3.45, 0.6, 2.25, coral, 0, -1.2, 0), box(0.4, 2.4, 0.06, eye, 0, 0.2, -1.12));
+    const head = box(1.6, 1.4, 1.5, shell, 0, 7.3, -0.2); head.add(box(0.36, 0.22, 0.05, eye, -0.4, 0.15, -0.76), box(0.36, 0.22, 0.05, eye, 0.4, 0.15, -0.76));
+    for (let i = 0; i < 5; i++) head.add(box(0.22, 0.7, 0.22, crown, -0.7 + i * 0.35, 1.0, 0));
+    const armL = limb(1.1, 3.6, 1.1, shell, -2.4, 6.3, 0), armR = limb(1.1, 3.6, 1.1, shell, 2.4, 6.3, 0);
+    armR.add(box(0.3, 5.0, 0.3, crown, 0, -4.2, -0.8)); armR.add(box(1.6, 0.25, 0.25, crown, 0, -6.3, -0.8));
+    const legL = limb(1.2, 3.4, 1.2, coral, -0.9, 3.4, 0), legR = limb(1.2, 3.4, 1.2, coral, 0.9, 3.4, 0);
+    g.add(body, head, armL, armR, legL, legR); g.userData = { body, head, armL, armR, legL, legR, mat: shell }; return g;
   },
 };
 
@@ -161,7 +172,8 @@ export function spawnMob(G, type, x, z, opts = {}) {
   return m;
 }
 export function spawnBoss(G, kind, level, x, z) {
-  const def = BOSSES[kind], mesh = BOSS_MESH[kind](), mult = (1 + 0.7 * (level - 1)) * G.diff.hp;
+  // tougher with more players, so friends still have to work for it
+  const def = BOSSES[kind], mesh = BOSS_MESH[kind](), players = G.targets().length, mult = (1 + 0.7 * (level - 1)) * G.diff.hp * (1 + 0.5 * (players - 1));
   mesh.userData.flashMats = ownMaterial(mesh);
   const m = { id: nextMobId++, type: kind, def, mesh, h: def.h, r: def.r, boss: true, level, x, z, y: G.world.height(x, z), hp: def.hp * mult, maxHp: def.hp * mult, dmg: def.dmg * (1 + 0.25 * (level - 1)) * G.diff.dmg, speed: def.speed,
     atkT: 2.5, state: "chase", st: 0, t: 0, kx: 0, kz: 0, burnT: 0, burnDps: 0, flash: 0, yaw: 0, aggro: true, coins: def.coins * level, summonT: 8, sub: 0, act: 0, actName: "" };
@@ -268,7 +280,7 @@ function animate(m, moving, dt) {
 function bossPose(m, u) {
   const s = m.state;
   if (u.armR) {
-    const up = s === "punch" || s === "swipe" ? -2.6 : s === "slam" ? -3.0 : s === "boulders" ? -2.8 : s === "orbs" || s === "burst" || s === "summon" || s === "teleport" ? -2.2 : null;
+    const up = s === "punch" || s === "swipe" ? -2.6 : s === "slam" ? -3.0 : s === "boulders" ? -2.8 : s === "orbs" || s === "burst" || s === "summon" || s === "teleport" || s === "leap" ? -2.2 : null;
     if (up !== null) { u.armR.rotation.x = up; if (s === "slam" || s === "burst" || s === "summon") u.armL.rotation.x = up; } else { u.armR.rotation.x *= 0.85; if (u.armL) u.armL.rotation.x *= 0.85; }
   }
   if (u.breath) u.breath.visible = s === "breath1";
@@ -389,7 +401,12 @@ function bossThink(G, b, dt, tgt) {
   if (b.state === "chase") {
     face(b, P.x, P.z, dt, 3);
     if (dist > b.def.reach * 0.8) { moveToward(G, b, P.x, P.z, b.speed, dt); moving = true; }
-    if (b.atkT <= 0) {
+    if (b.atkT <= 0 && b.type === "warden") {
+      // the last boss knows every trick: shockwaves, boulders, a ring of orbs, a leap of fire, and guardians from the sea
+      const opts = dist < b.def.reach + 1 ? ["punch", "slam", "burst"] : dist < 14 ? ["slam", "leap", "burst", "boulders"] : ["boulders", "leap", "burst"];
+      if (b.summonT <= 0) opts.push("summon");
+      b.state = opts[Math.floor(Math.random() * opts.length)]; b.st = { punch: 0.6, slam: 1.0, boulders: 0.8, leap: 0.6, burst: 0.8, summon: 1.0 }[b.state]; b.sub = 0;
+    } else if (b.atkT <= 0) {
       const opts = b.type === "colossus" ? (dist < b.def.reach + 1 ? ["punch", "slam"] : dist < 22 ? ["slam", "boulders"] : ["boulders"]) : (dist < b.def.reach + 1 ? ["swipe", "breath"] : dist < 12 ? ["breath", "leap"] : ["leap"]);
       b.state = opts[Math.floor(Math.random() * opts.length)];
       b.st = { punch: 0.6, slam: 1.1, boulders: 0.8, swipe: 0.55, breath: 0.7, leap: 0.6 }[b.state]; b.sub = 0;
@@ -426,12 +443,16 @@ function bossThink(G, b, dt, tgt) {
       face(b, P.x, P.z, dt, 4);
       if (b.st <= 0) {
         b.sub = 1; b.tx = P.x; b.tz = P.z; b.fx = b.x; b.fz = b.z; b.st = 1.0;
-        hz(G, { kind: "marker", x: b.tx, z: b.tz, radius: 4.5, delay: 1.0, dmg: b.dmg * 1.1, name: "Ildtrolden", shake: 0.7, pool: { radius: 3.6, life: 6, dps: 14 * (1 + 0.3 * (b.level - 1)) } });
+        hz(G, { kind: "marker", x: b.tx, z: b.tz, radius: 4.5, delay: 1.0, dmg: b.dmg * 1.1, name: b.def.name, shake: 0.7, pool: { radius: 3.6, life: 6, dps: 14 * (1 + 0.3 * (b.level - 1)) } });
       }
     } else {
       const k = 1 - Math.max(0, b.st); b.x = b.fx + (b.tx - b.fx) * k; b.z = b.fz + (b.tz - b.fz) * k; b.hop = Math.sin(k * Math.PI) * 10;
       if (b.st <= 0) { b.hop = 0; b.state = "recover"; b.st = 1.0; }
     }
+  } else if (b.state === "burst") {
+    if (b.st <= 0) { const n = 20; for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; hz(G, { kind: "orb", p: [b.x, b.y + 3, b.z], v: [Math.cos(a) * 10, 0, Math.sin(a) * 10], dmg: b.dmg * 0.7, homing: 0, life: 4, name: "En havkugle" }); } sfx.orb([b.x, b.z]); b.state = "recover"; b.st = 0.8; }
+  } else if (b.state === "summon") {
+    if (b.st <= 0) { b.summonT = 20; for (let k = 0; k < 2; k++) { const a = Math.random() * 6.28; const m = spawnMob(G, "guardian", b.x + Math.cos(a) * 5, b.z + Math.sin(a) * 5, { aggro: true }); G.burst(m.x, m.y + 0.5, m.z, 0x7ff6ff, 14); } sfx.tomb([b.x, b.z]); b.state = "recover"; b.st = 1.0; }
   } else if (b.state === "recover") {
     if (b.st <= 0) { b.state = "chase"; b.atkT = Math.max(0.6, 2.2 - b.level * 0.25); }
   }
