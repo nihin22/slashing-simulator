@@ -1,22 +1,32 @@
-// All sound is synthesised with the Web Audio API: no sound files.
+// Sound effects are synthesised with the Web Audio API. The music is three CC0 tracks from OpenGameArt (see CREDITS.md).
 let ctx = null, master, musicBus, sfxBus, noiseBuf;
 let musicOn = true;
 const listener = { x: 0, z: 0, yaw: 0 };
-try { musicOn = localStorage.getItem("slash.music") !== "off"; } catch (e) {}
+// volumes 0..1 from the settings; the music is mixed well under the effects
+export const volume = { master: 0.8, music: 0.4, sfx: 0.8 };
+try { musicOn = localStorage.getItem("slash.music") !== "off"; Object.assign(volume, JSON.parse(localStorage.getItem("slash.volume") || "{}")); } catch (e) {}
+const MUSIC_MIX = 0.45;
+export function setVolume(kind, v) {
+  volume[kind] = v; try { localStorage.setItem("slash.volume", JSON.stringify(volume)); } catch (e) {}
+  if (!ctx) return;
+  master.gain.setTargetAtTime(volume.master, ctx.currentTime, 0.05);
+  musicBus.gain.setTargetAtTime(musicOn ? volume.music * MUSIC_MIX : 0, ctx.currentTime, 0.05);
+  sfxBus.gain.setTargetAtTime(volume.sfx, ctx.currentTime, 0.05);
+}
 
 export function initAudio() {
   if (ctx) { if (ctx.state === "suspended") ctx.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
   ctx = new AC();
-  master = ctx.createGain(); master.gain.value = 0.8;
+  master = ctx.createGain(); master.gain.value = volume.master;
   const comp = ctx.createDynamicsCompressor(); master.connect(comp); comp.connect(ctx.destination);
-  musicBus = ctx.createGain(); musicBus.gain.value = musicOn ? 0.25 : 0; musicBus.connect(master);
-  sfxBus = ctx.createGain(); sfxBus.connect(master);
+  musicBus = ctx.createGain(); musicBus.gain.value = musicOn ? volume.music * MUSIC_MIX : 0; musicBus.connect(master);
+  sfxBus = ctx.createGain(); sfxBus.gain.value = volume.sfx; sfxBus.connect(master);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  setInterval(scheduleMusic, 60);
+  loadMusic();
 }
-export function toggleMusic() { musicOn = !musicOn; try { localStorage.setItem("slash.music", musicOn ? "on" : "off"); } catch (e) {} if (musicBus) musicBus.gain.setTargetAtTime(musicOn ? 0.25 : 0, ctx.currentTime, 0.2); return musicOn; }
+export function toggleMusic() { musicOn = !musicOn; try { localStorage.setItem("slash.music", musicOn ? "on" : "off"); } catch (e) {} if (musicBus) musicBus.gain.setTargetAtTime(musicOn ? volume.music * MUSIC_MIX : 0, ctx.currentTime, 0.2); return musicOn; }
 export function setListener(x, z, yaw) { listener.x = x; listener.z = z; listener.yaw = yaw; }
 
 const ok = () => ctx && ctx.state === "running";
@@ -63,38 +73,32 @@ export const sfx = {
   orb(pos) { if (!ok()) return; tone({ f: 500, f2: 900, type: "sine", len: 0.25, vol: 0.12, dest: out(pos, 1, 50) }); },
   fire(pos) { if (!ok()) return; noise({ len: 0.4, vol: 0.2, type: "bandpass", f: 700, q: 0.7, attack: 0.05, dest: out(pos, 1, 50) }); },
   tomb(pos) { if (!ok()) return; const d = out(pos, 1.2, 60); [110, 104, 98].forEach((f, i) => tone({ f, type: "sawtooth", len: 0.7, vol: 0.12, lp: 700, delay: i * 0.25, dest: d })); noise({ len: 1.2, vol: 0.2, type: "lowpass", f: 300, dest: d }); },
+  eat() { if (!ok()) return; const d = out(); [0, 0.09].forEach((t) => noise({ len: 0.07, vol: 0.25, f: 2200, q: 2, delay: t, dest: d })); tone({ f: 520, f2: 780, type: "triangle", len: 0.18, vol: 0.08, delay: 0.15, dest: d }); },
+  bow(pos) { if (!ok()) return; const d = out(pos, 1, 45); tone({ f: 180, f2: 90, type: "triangle", len: 0.12, vol: 0.2, dest: d }); noise({ len: 0.15, vol: 0.15, f: 2500, f2: 900, q: 2, dest: d }); },
   victory() { if (!ok()) return; const d = out(); [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone({ f, type: "triangle", len: 0.35, vol: 0.13, delay: i * 0.12, dest: d })); },
   death() { if (!ok()) return; const d = out(); [392, 330, 262, 196].forEach((f, i) => tone({ f, type: "triangle", len: 0.5, vol: 0.13, delay: i * 0.25, dest: d })); },
 };
 
-// ---------------------------------------------------------------- music: calm by day, tense at night, drums for a boss
-const midi = (m) => 440 * 2 ** ((m - 69) / 12);
-const music = { mode: "off", next: 0, step: 0 };
-export function setMusic(mode) { if (music.mode !== mode) { music.mode = mode; music.step = 0; if (ctx) music.next = ctx.currentTime + 0.1; } }
-function scheduleMusic() {
-  if (!ctx || music.mode === "off" || ctx.state !== "running") return;
-  if (music.next < ctx.currentTime) music.next = ctx.currentTime + 0.05;
-  const bpm = { day: 84, night: 96, boss: 132 }[music.mode];
-  while (music.next < ctx.currentTime + 0.25) { playStep(music.step, music.next - ctx.currentTime); music.next += 60 / bpm / 2; music.step++; }
+// ---------------------------------------------------------------- music: one looping track per mood, crossfaded
+const TRACKS = { day: "./assets/music/day_calm_theme.ogg", night: "./assets/music/night_battle_loop.ogg", boss: "./assets/music/boss_jrpg_battle_loop.mp3" };
+const buffers = {}, playing = {};
+let mood = "off";
+function loadMusic() {
+  for (const [k, url] of Object.entries(TRACKS)) fetch(url).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buf) => { buffers[k] = buf; if (mood === k) startTrack(k); }).catch(() => {});
 }
-function playStep(s, delay) {
-  const bar = Math.floor(s / 8) % 4, beat = s % 8, d = musicBus;
-  if (music.mode === "day") {
-    const ch = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]][bar];
-    if (beat === 0) ch.forEach((m) => tone({ f: midi(m), type: "triangle", len: 3.2, vol: 0.03, attack: 0.3, delay, dest: d }));
-    if (beat % 2 === 0) tone({ f: midi(ch[(beat / 2) % 3] + 12), type: "sine", len: 0.4, vol: 0.05, delay, dest: d });
-    if (beat === 0 || beat === 4) tone({ f: midi(ch[0] - 24), type: "triangle", len: 0.6, vol: 0.12, delay, dest: d });
-  } else if (music.mode === "night") {
-    const root = [45, 41, 43, 40][bar];
-    if (beat === 0) [0, 3, 7].forEach((i) => tone({ f: midi(root + 12 + i), type: "sawtooth", len: 3.4, vol: 0.015, lp: 700, attack: 0.5, delay, dest: d }));
-    if (beat % 4 === 0) tone({ f: midi(root - 12), type: "triangle", len: 0.5, vol: 0.14, delay, dest: d });
-    if (beat === 6) tone({ f: midi(root + 24 + 3), type: "sine", len: 0.6, vol: 0.03, delay, dest: d });
-  } else {
-    const root = [40, 40, 43, 38][bar];
-    tone({ f: midi(root - 12 + (beat % 2 ? 12 : 0)), type: "sawtooth", len: 0.15, vol: 0.06, lp: 900, delay, dest: d });
-    if (beat % 4 === 0) { tone({ f: 70, f2: 40, len: 0.25, vol: 0.4, delay, dest: d }); }
-    if (beat % 4 === 2) noise({ len: 0.12, vol: 0.18, type: "bandpass", f: 1800, q: 0.8, delay, dest: d });
-    noise({ len: 0.03, vol: 0.05, type: "highpass", f: 6000, delay, dest: d });
-    if (beat === 0) [0, 3, 6].forEach((i) => tone({ f: midi(root + 12 + i), type: "square", len: 1.6, vol: 0.015, lp: 1200, delay, dest: d }));
-  }
+function startTrack(k) {
+  if (!buffers[k] || playing[k]) return;
+  const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buffers[k]; src.loop = true;
+  g.gain.setValueAtTime(0.0001, ctx.currentTime); g.gain.exponentialRampToValueAtTime(1, ctx.currentTime + 2.5);
+  src.connect(g); g.connect(musicBus); src.start(); playing[k] = { src, g };
+}
+function stopTrack(k) {
+  const p = playing[k]; if (!p) return; delete playing[k];
+  p.g.gain.cancelScheduledValues(ctx.currentTime); p.g.gain.setValueAtTime(Math.max(0.0001, p.g.gain.value), ctx.currentTime);
+  p.g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 2.5); p.src.stop(ctx.currentTime + 2.6);
+}
+export function setMusic(mode) {
+  if (mode === mood) return; mood = mode; if (!ctx) return;
+  for (const k of Object.keys(playing)) if (k !== mode) stopTrack(k);
+  if (mode !== "off") startTrack(mode);
 }

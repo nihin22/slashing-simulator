@@ -13,6 +13,7 @@ button.primary:hover:not([disabled]){background:#ff9350}
 button.big{font-size:20px;padding:14px}
 button[disabled]{opacity:.45;cursor:not-allowed}
 button:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+input{font:16px var(--ui);padding:9px 11px;border:1px solid var(--line);border-radius:8px;width:100%;background:#1c222c;color:var(--ink)}
 select{font:15px var(--ui);padding:8px 10px;border:1px solid var(--line);border-radius:8px;width:100%;background:#1c222c;color:var(--ink)}
 
 .screen{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:linear-gradient(180deg,rgba(10,14,22,.15),rgba(10,14,22,.65))}
@@ -30,7 +31,7 @@ label{font-size:13px;color:var(--muted);margin-top:4px}
 .howto li{margin:3px 0}
 
 #hud{position:fixed;inset:0;pointer-events:none;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.7)}
-#topleft{position:absolute;top:14px;left:14px;display:flex;flex-direction:column;gap:2px}
+#topleft{position:absolute;top:14px;left:14px;display:flex;flex-direction:column;gap:2px;max-width:min(380px,45vw)}
 #day{font:400 30px/1 var(--title);letter-spacing:.03em}
 #clock{color:#ffe6a0}
 #clock.night{color:#a9b8ff}
@@ -52,9 +53,9 @@ label{font-size:13px;color:var(--muted);margin-top:4px}
 #bottomleft .row{display:flex;gap:12px}
 #coins{color:var(--gold);font-size:18px}
 #potions{color:#ff8fa3}
-#powers{position:absolute;right:14px;bottom:14px;max-width:min(420px,50vw);display:flex;flex-wrap:wrap-reverse;justify-content:flex-end;gap:5px}
-.pw{width:44px;height:44px;border-radius:8px;border:2px solid;background:var(--panel);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
-.pw span{font:400 14px var(--title);letter-spacing:.03em}
+#powers{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.pw{width:38px;height:38px;border-radius:8px;border:2px solid;background:var(--panel);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
+.pw span{font:400 12px var(--title);letter-spacing:.03em}
 .pw small{font-size:11px;color:#fff}
 #toasts{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;width:min(560px,90vw)}
 .toast{background:var(--panel);padding:8px 14px;border-radius:8px;font-weight:500;text-align:center}
@@ -72,10 +73,25 @@ label{font-size:13px;color:var(--muted);margin-top:4px}
 #card b{font:400 28px var(--title);letter-spacing:.03em}
 #card.show{animation:card 3.2s ease forwards}
 @keyframes card{0%{opacity:0;transform:translateX(-50%) translateY(20px)}8%{opacity:1;transform:translateX(-50%) translateY(0)}85%{opacity:1}100%{opacity:0}}
-#powers-panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,92vw);max-height:70vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 20px}
-#powers-panel>b{font:400 26px var(--title);color:var(--accent)}
-.pw-row{display:flex;justify-content:space-between;gap:16px;padding:5px 0;border-bottom:1px solid var(--line);font-weight:500}
-.pw-row span{color:var(--muted);text-align:right}
+.tabs{display:flex;gap:6px}
+.tabs button.on{background:var(--accent);border-color:var(--accent);color:#1a0d04}
+.pw-list{display:flex;flex-direction:column;gap:2px;max-height:52vh;overflow:auto;padding-right:4px}
+.pw-row{display:flex;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}
+.pw-row.missing{opacity:.55}
+.pw-row div{display:flex;flex-direction:column}
+.pw-row small{color:var(--muted)}
+.pw-ic{flex:none;width:44px;height:30px;border:2px solid;border-radius:6px;display:grid;place-items:center;font:400 13px var(--title)}
+.odds{display:flex;flex-direction:column;gap:2px;margin-top:10px}
+.odds small{color:var(--muted)}
+#netinfo{position:absolute;top:196px;right:14px;max-width:220px;text-align:right;white-space:pre-line;font-size:13px;background:var(--panel);padding:6px 10px;border-radius:8px}
+#netinfo:empty{display:none}
+#downed{position:absolute;left:50%;top:40%;transform:translateX(-50%);text-align:center;display:flex;flex-direction:column;gap:4px;background:var(--panel);padding:14px 22px;border-radius:12px}
+#downed b{font:400 34px var(--title);color:#ff8a7a}
+.slider{display:grid;grid-template-columns:120px 1fr 60px;gap:10px;align-items:center}
+.slider label{margin:0;color:var(--ink)}
+.slider input{padding:0;border:0;background:none;accent-color:var(--accent)}
+.slider span{text-align:right;color:var(--muted);font-size:13px}
+#shop-list h3{margin:12px 0 0;font:400 20px var(--title);color:var(--gold);letter-spacing:.03em}
 #hurt{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(200,0,0,.7) 100%)}
 
 .shop-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}

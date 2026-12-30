@@ -1,37 +1,47 @@
-// Monsters, bosses and their attacks (hazards). The game object G comes from main.js.
+// Monsters, bosses and their attacks (hazards). G is the game object from main.js.
+// The host runs every monster's brain; the other players get "puppets" that copy the host's snapshots.
 import * as THREE from "three";
 import { sfx } from "./audio.js";
+import { makeCharacter, modelsOk } from "./models.js";
 
 const lam = (color, extra = {}) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra });
 const box = (w, h, d, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; return o; };
 const ball = (r, m, x = 0, y = 0, z = 0, seg = 7) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, seg, Math.max(4, seg - 2)), m); o.position.set(x, y, z); o.castShadow = true; return o; };
 const glow = (c) => new THREE.MeshBasicMaterial({ color: c });
-// a limb that swings from its top: a pivot group holding a box hanging down
-function limb(w, h, d, m, x, y, z) { const p = new THREE.Group(); p.position.set(x, y, z); const b = box(w, h, d, m, 0, -h / 2, 0); p.add(b); return p; }
+function limb(w, h, d, m, x, y, z) { const p = new THREE.Group(); p.position.set(x, y, z); p.add(box(w, h, d, m, 0, -h / 2, 0)); return p; }
 
-// ---------------------------------------------------------------- normal monsters
+// ---------------------------------------------------------------- the monsters
+// ai: melee (walk up and hit), ranged (keep away and shoot, not very precisely), ghost (blinks behind you), bomber (runs in and explodes)
 export const MOBS = {
-  slime: { name: "Slim", hp: 28, dmg: 8, speed: 3.2, coins: 3, r: 0.6, reach: 1.4, cd: 1.2, wind: 0.35, h: 1.0 },
-  goblin: { name: "Nisse", hp: 40, dmg: 9, speed: 4.6, coins: 4, r: 0.45, reach: 1.6, cd: 1.0, wind: 0.35, h: 1.4 },
-  skeleton: { name: "Skelet", hp: 65, dmg: 13, speed: 3.7, coins: 7, r: 0.45, reach: 1.8, cd: 1.2, wind: 0.4, h: 1.9 },
-  wolf: { name: "Ulv", hp: 50, dmg: 11, speed: 6.4, coins: 6, r: 0.6, reach: 1.7, cd: 0.9, wind: 0.3, h: 1.1 },
-  troll: { name: "Trold", hp: 260, dmg: 24, speed: 3.0, coins: 26, r: 1.1, reach: 2.7, cd: 1.6, wind: 0.7, h: 3.2 },
-  guardian: { name: "Gravvogter", hp: 420, dmg: 22, speed: 4.1, coins: 45, r: 0.9, reach: 2.5, cd: 1.3, wind: 0.5, h: 2.8 },
+  slime: { name: "Slim", hp: 28, dmg: 8, speed: 3.2, coins: 3, r: 0.6, reach: 1.4, cd: 1.2, wind: 0.35, h: 1.0, aggro: 14 },
+  goblin: { name: "Nisse", hp: 40, dmg: 9, speed: 4.6, coins: 4, r: 0.45, reach: 1.6, cd: 1.0, wind: 0.35, h: 1.4, aggro: 18 },
+  skeleton: { name: "Skelet", hp: 65, dmg: 13, speed: 3.7, coins: 7, r: 0.45, reach: 1.8, cd: 1.2, wind: 0.45, h: 1.9, aggro: 18, model: { kind: "minion", weapon: "blade" } },
+  archer: { name: "Skeletbueskytte", hp: 50, dmg: 11, speed: 3.4, coins: 8, r: 0.45, reach: 24, cd: 2.4, wind: 0.8, h: 1.9, aggro: 24, ai: "ranged", spread: 3.2, arrow: 21, model: { kind: "rogue", weapon: "crossbow" } },
+  mage: { name: "Skeletmagiker", hp: 55, dmg: 14, speed: 3.2, coins: 9, r: 0.45, reach: 20, cd: 3.0, wind: 0.9, h: 2.0, aggro: 22, ai: "ranged", spread: 2.2, arrow: 11, orb: true, model: { kind: "mage", weapon: "staff" } },
+  wolf: { name: "Ulv", hp: 50, dmg: 11, speed: 6.4, coins: 6, r: 0.6, reach: 1.7, cd: 0.9, wind: 0.3, h: 1.1, aggro: 22 },
+  troll: { name: "Trold", hp: 260, dmg: 24, speed: 3.0, coins: 26, r: 1.1, reach: 2.7, cd: 1.6, wind: 0.7, h: 3.2, aggro: 16 },
+  guardian: { name: "Gravvogter", hp: 420, dmg: 24, speed: 4.1, coins: 45, r: 0.9, reach: 2.5, cd: 1.3, wind: 0.55, h: 2.8, aggro: 40, model: { kind: "warrior", weapon: "axe", offhand: "shield" }, heavy: true },
+  ghost: { name: "Spøgelse", hp: 170, dmg: 15, speed: 6.0, coins: 32, r: 0.5, reach: 1.7, cd: 0.9, wind: 0.3, h: 2.0, aggro: 40, ai: "ghost" },
+  bomber: { name: "Sprængskelet", hp: 90, dmg: 42, speed: 5.4, coins: 28, r: 0.5, reach: 2.2, cd: 1, wind: 1.0, h: 1.6, aggro: 40, ai: "bomber", model: { kind: "minion", tint: 0xff9a8a } },
+  bigslime: { name: "Kæmpeslim", hp: 300, dmg: 18, speed: 3.0, coins: 14, r: 1.3, reach: 2.2, cd: 1.4, wind: 0.45, h: 2.2, aggro: 40, split: true },
 };
+const SLIME_SIZE = [0.45, 0.7, 1]; // big slimes split into smaller ones: size 2 -> 1 -> 0
+
 const MESH = {
-  slime() {
-    const g = new THREE.Group(), m = lam(0x5fcf5a, { transparent: true, opacity: 0.88 });
+  slime(color = 0x5fcf5a) {
+    const g = new THREE.Group(), m = lam(color, { transparent: true, opacity: 0.88 });
     const body = ball(0.62, m, 0, 0.55, 0, 8); body.scale.set(1, 0.85, 1);
     const eyeM = glow(0x111111); body.add(ball(0.09, eyeM, -0.2, 0.15, -0.55, 5), ball(0.09, eyeM, 0.2, 0.15, -0.55, 5));
-    g.add(body); g.userData = { body, mat: m }; return g;
+    g.add(body); g.userData = { body, mat: m, slime: true }; return g;
   },
+  bigslime() { return MESH.slime(0x8a4fd6); },
   goblin() {
     const g = new THREE.Group(), skin = lam(0x6aa84f), cloth = lam(0x7a4b2a);
     const body = box(0.6, 0.6, 0.4, cloth, 0, 0.75, 0), head = ball(0.32, skin, 0, 1.25, 0);
     head.add(new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.4, 4), skin).translateX(-0.35).rotateZ(1.3), new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.4, 4), skin).translateX(0.35).rotateZ(-1.3));
     head.add(ball(0.06, glow(0xffe14d), -0.12, 0.05, -0.28, 4), ball(0.06, glow(0xffe14d), 0.12, 0.05, -0.28, 4));
     const armL = limb(0.16, 0.5, 0.16, skin, -0.4, 1.0, 0), armR = limb(0.16, 0.5, 0.16, skin, 0.4, 1.0, 0), legL = limb(0.2, 0.45, 0.2, cloth, -0.16, 0.45, 0), legR = limb(0.2, 0.45, 0.2, cloth, 0.16, 0.45, 0);
-    const club = box(0.12, 0.6, 0.12, lam(0x5a3a1f), 0, -0.55, -0.15); armR.add(club);
+    armR.add(box(0.12, 0.6, 0.12, lam(0x5a3a1f), 0, -0.55, -0.15));
     g.add(body, head, armL, armR, legL, legR); g.userData = { body, head, armL, armR, legL, legR, mat: cloth }; return g;
   },
   skeleton() {
@@ -61,13 +71,21 @@ const MESH = {
   },
   guardian() {
     const g = new THREE.Group(), armor = lam(0x3b3f4a), bone = lam(0xd8d2c0);
-    const body = box(1.0, 1.1, 0.6, armor, 0, 1.75, 0), head = box(0.55, 0.6, 0.55, armor, 0, 2.6, 0);
-    head.add(box(0.4, 0.08, 0.05, glow(0xc06bff), 0, 0.03, -0.29));
+    const body = box(1.0, 1.1, 0.6, armor, 0, 1.75, 0), head = box(0.55, 0.6, 0.55, armor, 0, 2.6, 0); head.add(box(0.4, 0.08, 0.05, glow(0xc06bff), 0, 0.03, -0.29));
     const armL = limb(0.25, 1.0, 0.25, armor, -0.65, 2.2, 0), armR = limb(0.25, 1.0, 0.25, armor, 0.65, 2.2, 0), legL = limb(0.3, 1.2, 0.3, bone, -0.25, 1.2, 0), legR = limb(0.3, 1.2, 0.3, bone, 0.25, 1.2, 0);
     armR.add(box(0.1, 1.6, 0.06, lam(0x9b7bd6, { emissive: 0x2a1050 }), 0, -1.4, -0.3));
-    armL.add(box(0.1, 0.9, 0.7, armor, -0.15, -0.8, 0));
     g.add(body, head, armL, armR, legL, legR); g.userData = { body, head, armL, armR, legL, legR, mat: armor }; return g;
   },
+  ghost() {
+    const g = new THREE.Group(), m = new THREE.MeshLambertMaterial({ color: 0xdff6ff, emissive: 0x335566, transparent: true, opacity: 0.6, flatShading: true });
+    const body = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.8, 9, 1, true), m); body.position.y = 1.0; body.rotation.x = Math.PI;
+    const head = ball(0.45, m, 0, 1.85, 0, 9); head.add(ball(0.09, glow(0x0a1a2a), -0.15, 0.05, -0.4, 5), ball(0.09, glow(0x0a1a2a), 0.15, 0.05, -0.4, 5), ball(0.12, glow(0x0a1a2a), 0, -0.18, -0.4, 5));
+    const armL = limb(0.14, 0.7, 0.14, m, -0.55, 1.6, 0), armR = limb(0.14, 0.7, 0.14, m, 0.55, 1.6, 0);
+    g.add(body, head, armL, armR); g.userData = { body, head, armL, armR, mat: m, float: 0.4 }; return g;
+  },
+  archer() { return MESH.skeleton(); },
+  mage() { return MESH.skeleton(); },
+  bomber() { const g = MESH.skeleton(); g.userData.mat.color.setHex(0xff9a8a); return g; },
 };
 
 // ---------------------------------------------------------------- bosses
@@ -93,7 +111,7 @@ const BOSS_MESH = {
     const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.06, 12), hatM); brim.position.y = 3.2; const hat = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.2, 8), hatM); hat.position.set(0, 3.8, 0.1); hat.rotation.x = 0.2;
     const armL = limb(0.2, 1.0, 0.2, robe, -0.6, 2.3, 0), armR = limb(0.2, 1.0, 0.2, robe, 0.6, 2.3, 0);
     const staff = box(0.08, 2.6, 0.08, lam(0x3d2a1a), 0, -0.6, -0.2); staff.add(ball(0.22, glow(0xc06bff), 0, 1.4, 0, 8)); armR.add(staff);
-    g.add(body, head, brim, hat, armL, armR); g.userData = { body, head, armL, armR, mat: robe, float: true }; return g;
+    g.add(body, head, brim, hat, armL, armR); g.userData = { body, head, armL, armR, mat: robe, float: 1.2 }; return g;
   },
   firetroll() {
     const g = new THREE.Group(), skin = lam(0x7a2e1e), crack = glow(0xffa030), horn = lam(0xe8dcc0);
@@ -107,83 +125,113 @@ const BOSS_MESH = {
   },
 };
 
-// ---------------------------------------------------------------- health bars over monsters
+// ---------------------------------------------------------------- building a monster (shared by the host's real ones and the puppets)
 const barG = new THREE.PlaneGeometry(1, 0.12), barBg = new THREE.MeshBasicMaterial({ color: 0x220000, depthTest: false }), barFg = new THREE.MeshBasicMaterial({ color: 0xe23b3b, depthTest: false });
 function addBar(m) {
   const g = new THREE.Group(), bg = new THREE.Mesh(barG, barBg), fg = new THREE.Mesh(barG, barFg);
-  fg.position.z = 0.001; bg.renderOrder = fg.renderOrder = 10; g.add(bg, fg); g.position.y = m.def.h + 0.4; g.visible = false; m.mesh.add(g); m.bar = g; m.barFg = fg;
-  const w = Math.max(0.9, m.def.r * 1.6); g.scale.set(w, 1, 1);
+  fg.position.z = 0.001; bg.renderOrder = fg.renderOrder = 10; g.add(bg, fg); g.position.y = m.h + 0.4; g.visible = false; m.mesh.add(g); m.bar = g; m.barFg = fg;
+  g.scale.set(Math.max(0.9, m.r * 1.6), 1, 1);
+}
+function ownMaterial(mesh) {
+  const base = mesh.userData.mat; if (!base) return [];
+  const own = base.clone();
+  mesh.traverse((o) => { if (o.isMesh && o.material && o.material.color && o.material.color.equals(base.color) && o.material.type === base.type) o.material = own; });
+  mesh.userData.mat = own; return [own];
+}
+function buildMob(type, size = 2) {
+  const def = MOBS[type]; let mesh = null;
+  if (def.model && modelsOk) mesh = makeCharacter(def.model.kind, { height: def.h, weapon: def.model.weapon, offhand: def.model.offhand, tint: def.model.tint });
+  if (!mesh) { mesh = MESH[type](); mesh.userData.flashMats = ownMaterial(mesh); }
+  else mesh.userData.flashMats = mesh.userData.mats.filter((m) => m.emissive);
+  const k = def.split ? SLIME_SIZE[size] : 1; mesh.scale.setScalar(k);
+  return { mesh, h: def.h * k, r: def.r * k };
 }
 
+let nextMobId = 1;
 export function spawnMob(G, type, x, z, opts = {}) {
-  const def = MOBS[type], lvl = G.mobLevel(), boost = opts.elite ? 1.4 : 1;
-  const mesh = MESH[type](), shared = MESH_SHARED_MAT(mesh); // its own body material, so it can flash when hit
-  const m = { type, def, mesh, x, z, y: G.world.height(x, z), vy: 0, hp: def.hp * lvl.hp * boost, maxHp: def.hp * lvl.hp * boost, dmg: def.dmg * lvl.dmg, speed: def.speed * (0.92 + Math.random() * 0.16), r: def.r, atkT: 1, state: "idle", t: Math.random() * 10, kx: 0, kz: 0, burnT: 0, burnDps: 0, flash: 0, yaw: Math.random() * 6.28, wanderT: 0, wx: x, wz: z, aggro: opts.aggro || false, coins: def.coins * lvl.coins * boost, elite: opts.elite, tomb: opts.tomb, hitBy: 0, flashMats: shared };
+  const def = MOBS[type], lvl = G.mobLevel(), boost = opts.elite ? 1.4 : 1, size = opts.size ?? 2;
+  const k = def.split ? [0.15, 0.4, 1][size] : 1;
+  const { mesh, h, r } = buildMob(type, size);
+  const hp = def.hp * lvl.hp * boost * k;
+  const m = { id: nextMobId++, type, def, mesh, h, r, size, x, z, y: G.world.height(x, z), hp, maxHp: hp, dmg: def.dmg * lvl.dmg * (def.split ? 0.6 + 0.2 * size : 1), speed: def.speed * (0.92 + Math.random() * 0.16) * (def.split ? 1.3 - 0.15 * size : 1),
+    atkT: 1 + Math.random(), state: "idle", t: Math.random() * 10, kx: 0, kz: 0, burnT: 0, burnDps: 0, flash: 0, yaw: Math.random() * 6.28, wanderT: 0, wx: x, wz: z,
+    aggro: !!opts.aggro, target: null, coins: def.coins * lvl.coins * boost * (def.split ? 0.5 + 0.25 * size : 1), elite: opts.elite, tomb: opts.tomb, act: 0, actName: "", blinkT: 3 + Math.random() * 3 };
   mesh.position.set(x, m.y, z); G.scene.add(mesh); addBar(m); G.mobs.push(m);
+  if (def.model && mesh.userData.anim && opts.elite) startAct(m, "spawn");
   return m;
 }
-// collect the materials of the creature's main colour and replace them with one per-creature copy
-function MESH_SHARED_MAT(mesh) {
-  const base = mesh.userData.mat, own = base.clone(), list = [own];
-  mesh.traverse((o) => { if (o.isMesh && o.material && o.material.color && o.material.color.equals(base.color) && o.material.type === base.type) o.material = own; });
-  mesh.userData.mat = own; return list;
-}
-
 export function spawnBoss(G, kind, level, x, z) {
-  const def = BOSSES[kind], mesh = BOSS_MESH[kind](), mult = 1 + 0.7 * (level - 1);
-  const shared = MESH_SHARED_MAT(mesh);
-  const m = { type: kind, def, mesh, boss: true, level, x, z, y: G.world.height(x, z), vy: 0, hp: def.hp * mult, maxHp: def.hp * mult, dmg: def.dmg * (1 + 0.25 * (level - 1)), speed: def.speed, r: def.r, atkT: 2.5, state: "chase", st: 0, t: 0, kx: 0, kz: 0, burnT: 0, burnDps: 0, flash: 0, yaw: 0, aggro: true, coins: def.coins * level, flashMats: shared, summonT: 8, sub: 0 };
+  const def = BOSSES[kind], mesh = BOSS_MESH[kind](), mult = (1 + 0.7 * (level - 1)) * G.diff.hp;
+  mesh.userData.flashMats = ownMaterial(mesh);
+  const m = { id: nextMobId++, type: kind, def, mesh, h: def.h, r: def.r, boss: true, level, x, z, y: G.world.height(x, z), hp: def.hp * mult, maxHp: def.hp * mult, dmg: def.dmg * (1 + 0.25 * (level - 1)) * G.diff.dmg, speed: def.speed,
+    atkT: 2.5, state: "chase", st: 0, t: 0, kx: 0, kz: 0, burnT: 0, burnDps: 0, flash: 0, yaw: 0, aggro: true, coins: def.coins * level, summonT: 8, sub: 0, act: 0, actName: "" };
   mesh.position.set(x, m.y, z); G.scene.add(mesh); G.mobs.push(m);
   sfx.roar([x, z]);
   return m;
 }
+// a one-off animation (attack, shot, spell); the count lets the puppets notice it and play it too
+function startAct(m, name) { m.act++; m.actName = name; playAct(m, name); }
+function playAct(m, name) {
+  const a = m.mesh.userData.anim;
+  if (a) a.once(name === "attack" && m.def.heavy ? "heavy" : name, { speed: name === "spawn" ? 1.2 : 1.25 });
+}
 
-// ---------------------------------------------------------------- hazards: shockwave rings, impact markers, orbs, fire pools
+// ---------------------------------------------------------------- hazards: shockwave rings, impact markers, orbs and arrows, fire pools
+// A hazard is plain data, so the host can send it to the other players; everyone simulates it and checks only their own player.
 const ringG = new THREE.TorusGeometry(1, 0.22, 6, 40), ringM = new THREE.MeshBasicMaterial({ color: 0xffb070, transparent: true, opacity: 0.85 });
 const markG = new THREE.RingGeometry(0.85, 1, 32), markFillG = new THREE.CircleGeometry(1, 32);
 const markM = new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }), markFillM = new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
 const orbG = new THREE.SphereGeometry(0.4, 10, 8), orbM = new THREE.MeshBasicMaterial({ color: 0xc46bff }), rockG = new THREE.DodecahedronGeometry(0.9, 0), rockM = lam(0x8d8a84);
+const arrowG = new THREE.BoxGeometry(0.05, 0.05, 0.8), arrowM = new THREE.MeshBasicMaterial({ color: 0x4a3420 });
 const poolM = new THREE.MeshBasicMaterial({ color: 0xff6a10, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
 function flat(G, geo, mat, x, z, r) { const o = new THREE.Mesh(geo, mat); o.rotation.x = -Math.PI / 2; o.position.set(x, G.world.height(x, z) + 0.12, z); o.scale.setScalar(r); G.scene.add(o); return o; }
-
-function addRing(G, x, z, y, dmg, speed = 13, max = 30) { const mesh = new THREE.Mesh(ringG, ringM); mesh.rotation.x = -Math.PI / 2; mesh.position.set(x, y + 0.35, z); G.scene.add(mesh); G.hazards.push({ kind: "ring", x, z, r: 1, speed, max, dmg, hit: false, mesh }); }
-function addMarker(G, x, z, radius, delay, dmg, from, after) {
-  const ring = flat(G, markG, markM, x, z, radius), fill = flat(G, markFillG, markFillM, x, z, 0.01);
-  const h = { kind: "marker", x, z, radius, t: delay, total: delay, dmg, ring, fill, after };
-  if (from) { h.rock = new THREE.Mesh(rockG, rockM); h.rock.scale.setScalar(1.1); h.from = from.clone(); h.rock.position.copy(from); G.scene.add(h.rock); }
+const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+export function makeHazard(G, s) {
+  const h = { ...s };
+  if (s.kind === "ring") { h.r = 1; h.hit = false; h.mesh = new THREE.Mesh(ringG, ringM); h.mesh.rotation.x = -Math.PI / 2; h.mesh.position.set(s.x, s.y + 0.35, s.z); G.scene.add(h.mesh); }
+  else if (s.kind === "marker") {
+    h.t = s.delay; h.ring = flat(G, markG, markM, s.x, s.z, s.radius); h.fill = flat(G, markFillG, markFillM, s.x, s.z, 0.01);
+    if (s.from) { h.rock = new THREE.Mesh(rockG, rockM); h.rock.scale.setScalar(1.1); h.fromV = V(s.from); h.rock.position.copy(h.fromV); G.scene.add(h.rock); }
+  } else if (s.kind === "orb") {
+    h.pos = V(s.p); h.vel = V(s.v);
+    h.mesh = new THREE.Mesh(s.arrow ? arrowG : orbG, s.arrow ? arrowM : orbM); h.mesh.position.copy(h.pos); G.scene.add(h.mesh);
+  } else if (s.kind === "pool") h.mesh = flat(G, markFillG, poolM, s.x, s.z, s.radius);
   G.hazards.push(h); return h;
 }
-function addOrb(G, pos, vel, dmg, homing = 0, life = 6) { const mesh = new THREE.Mesh(orbG, orbM); mesh.position.copy(pos); G.scene.add(mesh); G.hazards.push({ kind: "orb", pos: pos.clone(), vel, dmg, homing, life, mesh }); }
-function addPool(G, x, z, radius, life, dps) { const mesh = flat(G, markFillG, poolM, x, z, radius); G.hazards.push({ kind: "pool", x, z, radius, life, dps, mesh }); }
+const hz = (G, spec) => G.hz(spec);
 
-const tmp = new THREE.Vector3();
+const tmp = new THREE.Vector3(), look = new THREE.Vector3();
 export function updateHazards(G, dt) {
-  const P = G.player.pos, onGround = P.y - G.world.height(P.x, P.z) < 0.45;
+  const P = G.player.pos, alive = !G.player.dead, onGround = P.y - G.world.height(P.x, P.z) < 0.45;
   for (let i = G.hazards.length - 1; i >= 0; i--) {
     const h = G.hazards[i]; let done = false;
     if (h.kind === "ring") {
       h.r += h.speed * dt; h.mesh.scale.setScalar(h.r); h.mesh.material.opacity = 0.85 * (1 - h.r / h.max);
       const d = Math.hypot(P.x - h.x, P.z - h.z);
-      if (!h.hit && onGround && Math.abs(d - h.r) < 0.9) { h.hit = true; G.damagePlayer(h.dmg, null, "Chokbølgen"); }
+      if (alive && !h.hit && onGround && Math.abs(d - h.r) < 0.9) { h.hit = true; G.damagePlayer(h.dmg, null, "Chokbølgen"); }
       done = h.r >= h.max;
     } else if (h.kind === "marker") {
-      h.t -= dt; const k = 1 - Math.max(0, h.t) / h.total; h.fill.scale.setScalar(Math.max(0.01, h.radius * k));
-      if (h.rock) { tmp.set(h.x, G.world.height(h.x, h.z) + 0.5, h.z); h.rock.position.lerpVectors(h.from, tmp, k); h.rock.position.y += Math.sin(k * Math.PI) * 9; h.rock.rotation.x += dt * 5; }
+      h.t -= dt; const k = 1 - Math.max(0, h.t) / h.delay; h.fill.scale.setScalar(Math.max(0.01, h.radius * k));
+      if (h.rock) { tmp.set(h.x, G.world.height(h.x, h.z) + 0.5, h.z); h.rock.position.lerpVectors(h.fromV, tmp, k); h.rock.position.y += Math.sin(k * Math.PI) * 9; h.rock.rotation.x += dt * 5; }
       if (h.t <= 0) {
-        if (Math.hypot(P.x - h.x, P.z - h.z) < h.radius + 0.3 && P.y - G.world.height(P.x, P.z) < 2.2) G.damagePlayer(h.dmg, null, "Et nedslag");
-        sfx.slam([h.x, h.z]); G.burst(h.x, G.world.height(h.x, h.z) + 0.3, h.z, h.rock ? 0x8d8a84 : 0xff7a2a, 14);
-        if (h.after) h.after(h); done = true;
+        if (alive && Math.hypot(P.x - h.x, P.z - h.z) < h.radius + 0.3 && P.y - G.world.height(P.x, P.z) < 2.2) G.damagePlayer(h.dmg, null, h.name || "Et nedslag");
+        sfx.slam([h.x, h.z]); G.burst(h.x, G.world.height(h.x, h.z) + 0.3, h.z, h.rock ? 0x8d8a84 : 0xff7a2a, 16);
+        if (h.pool) makeHazard(G, { kind: "pool", x: h.x, z: h.z, ...h.pool });
+        if (h.shake && Math.hypot(P.x - h.x, P.z - h.z) < 25) G.shake(h.shake);
+        done = true;
       }
     } else if (h.kind === "orb") {
       h.life -= dt;
-      if (h.homing) { tmp.set(P.x, P.y + 1.1, P.z).sub(h.pos).normalize().multiplyScalar(h.vel.length()); h.vel.lerp(tmp, Math.min(1, h.homing * dt)); }
-      h.pos.addScaledVector(h.vel, dt); h.mesh.position.copy(h.pos); h.mesh.scale.setScalar(1 + Math.sin(G.time * 20) * 0.15);
-      if (h.pos.distanceTo(tmp.set(P.x, P.y + 1.0, P.z)) < 0.95) { G.damagePlayer(h.dmg, null, "En skyggekugle"); done = true; }
+      if (h.homing) { const tp = G.posOf(h.target) || P; tmp.set(tp.x, tp.y + 1.1, tp.z).sub(h.pos).normalize().multiplyScalar(h.vel.length()); h.vel.lerp(tmp, Math.min(1, h.homing * dt)); }
+      if (h.arrow) h.vel.y -= 4 * dt;
+      h.pos.addScaledVector(h.vel, dt); h.mesh.position.copy(h.pos);
+      if (h.arrow) h.mesh.lookAt(look.copy(h.pos).add(h.vel)); else h.mesh.scale.setScalar(1 + Math.sin(G.time * 20) * 0.15);
+      if (alive && h.pos.distanceTo(tmp.set(P.x, P.y + 1.0, P.z)) < (h.arrow ? 0.7 : 0.95)) { G.damagePlayer(h.dmg, null, h.name || "En skyggekugle"); done = true; }
       if (h.pos.y < G.world.height(h.pos.x, h.pos.z)) done = true;
       if (h.life <= 0) done = true;
     } else if (h.kind === "pool") {
       h.life -= dt; h.mesh.material.opacity = 0.35 + Math.sin(G.time * 8 + h.x) * 0.1;
-      if (onGround && Math.hypot(P.x - h.x, P.z - h.z) < h.radius) G.damagePlayer(h.dps * dt, null, "Ilden", true);
+      if (alive && onGround && Math.hypot(P.x - h.x, P.z - h.z) < h.radius) G.damagePlayer(h.dps * dt, null, "Ilden", true);
       done = h.life <= 0;
     }
     if (done) { for (const k of ["mesh", "ring", "fill", "rock"]) if (h[k]) G.scene.remove(h[k]); G.hazards.splice(i, 1); }
@@ -191,7 +239,7 @@ export function updateHazards(G, dt) {
 }
 export function clearHazards(G) { for (const h of G.hazards) for (const k of ["mesh", "ring", "fill", "rock"]) if (h[k]) G.scene.remove(h[k]); G.hazards.length = 0; }
 
-// ---------------------------------------------------------------- behaviour
+// ---------------------------------------------------------------- moving and animating
 const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 function face(m, tx, tz, dt, rate = 8) { const want = Math.atan2(-(tx - m.x), -(tz - m.z)); m.yaw += angDiff(want, m.yaw) * Math.min(1, dt * rate); }
 function moveToward(G, m, tx, tz, speed, dt) {
@@ -200,69 +248,144 @@ function moveToward(G, m, tx, tz, speed, dt) {
   if (G.world.height(nx, nz) < -0.6 && !m.boss) return; // stay out of deep water
   m.x = nx; m.z = nz;
 }
+// the pose: model monsters use their animation clips, the simple ones swing their limbs
 function animate(m, moving, dt) {
-  const u = m.mesh.userData; m.t += dt * (moving ? m.speed * 1.6 : 2);
-  const s = moving ? Math.sin(m.t) * 0.7 : 0;
+  const u = m.mesh.userData;
+  if (u.anim) {
+    if (m.dying) { u.anim.update(dt); return; }
+    u.anim.loop(moving ? (m.speed > 4.5 ? "run" : "walk") : m.state === "aim" ? "aim" : "idle", moving ? Math.max(0.7, m.speed / 3.6) : 1);
+    u.anim.update(dt); return;
+  }
+  m.t += dt * (moving ? m.speed * 1.6 : 2);
+  const s = moving ? Math.sin(m.t) * 0.7 : 0, wind = m.state === "windup" || m.state === "fuse";
   if (u.legL) { u.legL.rotation.x = s; u.legR.rotation.x = -s; }
-  if (u.armL && m.state !== "windup") { u.armL.rotation.x = u.quad ? -s : -s * 0.8; u.armR.rotation.x = u.quad ? s : s * 0.8; }
-  if (m.type === "slime") { const k = Math.abs(Math.sin(m.t * 0.8)); u.body.position.y = 0.55 + k * (moving ? 0.5 : 0.1); u.body.scale.set(1 + (1 - k) * 0.15, 0.85 - (1 - k) * 0.15, 1 + (1 - k) * 0.15); }
-  if (u.float) m.mesh.position.y += 1.2 + Math.sin(m.t * 0.6) * 0.3;
+  if (u.armL && !wind && !m.boss) { u.armL.rotation.x = u.quad ? -s : -s * 0.8; u.armR.rotation.x = u.quad ? s : s * 0.8; }
+  if (wind && u.armR && !m.boss) { u.armR.rotation.x = -2.3; if (!u.quad && u.armL) u.armL.rotation.x = -1.1; }
+  if (u.slime) { const k = Math.abs(Math.sin(m.t * 0.8)); u.body.position.y = 0.55 + k * (moving ? 0.5 : 0.1); u.body.scale.set(1 + (1 - k) * 0.15, (wind ? 0.6 : 0.85) - (1 - k) * 0.15, 1 + (1 - k) * 0.15); }
+  if (u.float) m.mesh.position.y += u.float + Math.sin(m.t * 0.6) * 0.3;
+  if (m.boss) bossPose(m, u);
+}
+function bossPose(m, u) {
+  const s = m.state;
+  if (u.armR) {
+    const up = s === "punch" || s === "swipe" ? -2.6 : s === "slam" ? -3.0 : s === "boulders" ? -2.8 : s === "orbs" || s === "burst" || s === "summon" || s === "teleport" ? -2.2 : null;
+    if (up !== null) { u.armR.rotation.x = up; if (s === "slam" || s === "burst" || s === "summon") u.armL.rotation.x = up; } else { u.armR.rotation.x *= 0.85; if (u.armL) u.armL.rotation.x *= 0.85; }
+  }
+  if (u.breath) u.breath.visible = s === "breath1";
+}
+function finishMesh(G, m, moving, dt) {
+  m.mesh.position.set(m.x, m.y + (m.hop || 0), m.z); m.mesh.rotation.y = m.yaw;
+  animate(m, moving, dt);
+  if (m.flash > 0) { m.flash -= dt; for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(m.flash > 0 ? 0x993322 : (m.state === "fuse" && Math.sin(G.time * 30) > 0 ? 0x992200 : 0x000000)); }
+  else if (m.state === "fuse") for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(Math.sin(G.time * 30) > 0 ? 0xaa2200 : 0);
+  if (m.bar) { m.bar.visible = m.hp < m.maxHp && !m.dying; if (m.bar.visible) { m.bar.quaternion.copy(G.camera.quaternion); m.barFg.scale.x = Math.max(0.001, m.hp / m.maxHp); m.barFg.position.x = -(1 - m.barFg.scale.x) / 2; } }
 }
 
+// ---------------------------------------------------------------- the host's monster brains
+function pickTarget(G, m) {
+  const R = (m.def.aggro || 18) * (G.night ? 1.35 : 1);
+  let best = null, bd = Infinity;
+  for (const t of G.targets()) { if (!t.alive) continue; const d = Math.hypot(t.pos.x - m.x, t.pos.z - m.z); if (d < bd) { bd = d; best = t; } }
+  // only chase someone who came within the monster's radius; give up when they get far away
+  if (m.aggro) { if (!best || bd > R * 2.2) { m.aggro = false; return null; } return best; }
+  if (best && bd < R) { m.aggro = true; return best; }
+  return null;
+}
 export function updateMobs(G, dt) {
-  const P = G.player.pos, cam = G.camera;
   for (let i = G.mobs.length - 1; i >= 0; i--) {
     const m = G.mobs[i];
+    if (m.dying) { m.dying -= dt; animate(m, false, dt); if (m.dying <= 0) { G.scene.remove(m.mesh); G.mobs.splice(i, 1); } continue; }
     if (m.burnT > 0) { m.burnT -= dt; G.hurtMob(m, m.burnDps * dt, { dot: true }); if (m.dead) continue; }
-    const dx = P.x - m.x, dz = P.z - m.z, dist = Math.hypot(dx, dz);
+    m.atkT -= dt;
+    const tgt = pickTarget(G, m); m.target = tgt;
     let moving = false;
-    if (m.boss) moving = bossThink(G, m, dt, dist);
-    else {
-      const aggroR = G.night ? 42 : 26;
-      if (dist < aggroR || m.aggro) m.aggro = dist < aggroR * 1.6 || m.elite;
-      m.atkT -= dt;
-      if (m.state === "windup") {
-        m.st -= dt; const u = m.mesh.userData;
-        if (u.armR) { u.armR.rotation.x = -2.4 * (1 - Math.max(0, m.st) / m.def.wind); if (!u.quad && u.armL) u.armL.rotation.x = -1.2 * (1 - Math.max(0, m.st) / m.def.wind); }
-        if (u.body && m.type !== "slime") u.body.rotation.x = 0.15;
-        if (m.type === "slime") u.body.scale.y = 0.6;
-        face(m, P.x, P.z, dt, 4);
-        if (m.st <= 0) {
-          m.state = "chase"; m.atkT = m.def.cd; if (u.body) u.body.rotation.x = 0;
-          if (m.type === "wolf" || m.type === "slime") { m.kx -= Math.sin(m.yaw) * 7; m.kz -= Math.cos(m.yaw) * 7; } // lunge
-          if (dist < m.def.reach + m.r + 0.7 && Math.abs(P.y - m.y) < 2.5) G.damagePlayer(m.dmg, m, m.def.name);
-        }
-      } else if (m.aggro) {
-        face(m, P.x, P.z, dt);
-        if (dist > m.def.reach + m.r * 0.5) { moveToward(G, m, P.x, P.z, m.speed * (G.night ? 1.1 : 1), dt); moving = true; }
-        else if (m.atkT <= 0) { m.state = "windup"; m.st = m.def.wind; }
-      } else {
-        // wander about
-        m.wanderT -= dt; if (m.wanderT <= 0) { m.wanderT = 3 + Math.random() * 4; const a = Math.random() * 6.28; m.wx = m.x + Math.cos(a) * 8; m.wz = m.z + Math.sin(a) * 8; }
-        if (Math.hypot(m.wx - m.x, m.wz - m.z) > 0.5 && G.world.height(m.wx, m.wz) > 0.5) { face(m, m.wx, m.wz, dt, 3); moveToward(G, m, m.wx, m.wz, m.speed * 0.35, dt); moving = true; }
+    if (m.boss) { if (tgt) moving = bossThink(G, m, dt, tgt); }
+    else if (m.state === "windup") {
+      m.st -= dt; face(m, tgt ? tgt.pos.x : m.x, tgt ? tgt.pos.z : m.z, dt, 4);
+      if (m.st <= 0) {
+        m.state = "chase"; m.atkT = m.def.cd;
+        if (m.type === "wolf" || m.type === "slime" || m.type === "bigslime") { m.kx -= Math.sin(m.yaw) * 7; m.kz -= Math.cos(m.yaw) * 7; } // lunge
+        if (tgt && Math.hypot(tgt.pos.x - m.x, tgt.pos.z - m.z) < m.def.reach + m.r + 0.7 && Math.abs(tgt.pos.y - m.y) < 2.5) G.hitPlayer(tgt.id, m.dmg, m, m.def.name);
       }
+    } else if (m.state === "aim") {
+      m.st -= dt; if (tgt) face(m, tgt.pos.x, tgt.pos.z, dt, 6);
+      if (m.st <= 0) { m.state = "chase"; m.atkT = m.def.cd * (0.8 + Math.random() * 0.4); if (tgt) shoot(G, m, tgt); }
+    } else if (m.state === "fuse") {
+      m.st -= dt; m.mesh.scale.setScalar(1 + (1 - m.st / m.def.wind) * 0.25);
+      if (m.st <= 0) { G.burst(m.x, m.y + 1, m.z, 0xff7a2a, 30, 9); G.killMob(m, { exploded: true }); continue; }
+    } else if (tgt) {
+      const dx = tgt.pos.x - m.x, dz = tgt.pos.z - m.z, dist = Math.hypot(dx, dz), ai = m.def.ai;
+      face(m, tgt.pos.x, tgt.pos.z, dt);
+      if (ai === "ranged") {
+        // keep a middle distance and shoot when ready
+        if (dist > m.def.reach * 0.75) { moveToward(G, m, tgt.pos.x, tgt.pos.z, m.speed, dt); moving = true; }
+        else if (dist < 8) { moveToward(G, m, m.x - dx, m.z - dz, m.speed * 0.8, dt); moving = true; }
+        if (m.atkT <= 0 && dist < m.def.reach) { m.state = "aim"; m.st = m.def.wind; }
+      } else if (ai === "bomber" && dist < m.def.reach + m.r) {
+        m.state = "fuse"; m.st = m.def.wind; sfx.fire([m.x, m.z]);
+        hz(G, { kind: "marker", x: m.x, z: m.z, radius: 3.6, delay: m.def.wind, dmg: m.dmg, name: "Et sprængskelet", shake: 0.5 });
+      } else {
+        if (ai === "ghost") {
+          m.blinkT -= dt;
+          if (m.blinkT <= 0 && dist < 22) {
+            // vanish and appear just behind the player
+            m.blinkT = 4 + Math.random() * 3; G.burst(m.x, m.y + 1.2, m.z, 0xdff6ff, 14, 5);
+            const bx = tgt.pos.x + Math.sin(tgt.yaw) * 2.4, bz = tgt.pos.z + Math.cos(tgt.yaw) * 2.4;
+            if (G.world.height(bx, bz) > 0) { m.x = bx; m.z = bz; } G.burst(m.x, m.y + 1.2, m.z, 0xdff6ff, 14, 5); sfx.zap([m.x, m.z]);
+            m.state = "windup"; m.st = 0.55; startAct(m, "attack");
+          }
+        }
+        if (m.state !== "windup") {
+          if (dist > m.def.reach + m.r * 0.5) { moveToward(G, m, tgt.pos.x, tgt.pos.z, m.speed * (G.night ? 1.1 : 1), dt); moving = true; }
+          else if (m.atkT <= 0) { m.state = "windup"; m.st = m.def.wind; startAct(m, "attack"); }
+        }
+      }
+    } else {
+      // nobody near: wander about
+      m.state = "idle"; m.wanderT -= dt;
+      if (m.wanderT <= 0) { m.wanderT = 3 + Math.random() * 4; const a = Math.random() * 6.28; m.wx = m.x + Math.cos(a) * 8; m.wz = m.z + Math.sin(a) * 8; }
+      if (Math.hypot(m.wx - m.x, m.wz - m.z) > 0.5 && G.world.height(m.wx, m.wz) > 0.5) { face(m, m.wx, m.wz, dt, 3); moveToward(G, m, m.wx, m.wz, m.speed * 0.35, dt); moving = true; }
     }
     // knockback, keep apart from each other, trees, ground
     m.x += m.kx * dt; m.z += m.kz * dt; const damp = Math.exp(-dt * 6); m.kx *= damp; m.kz *= damp;
-    for (const o of G.mobs) { if (o === m) continue; const ox = m.x - o.x, oz = m.z - o.z, od = Math.hypot(ox, oz), mn = m.r + o.r; if (od < mn && od > 1e-3) { const push = ((mn - od) / od) * (o.boss ? 1 : 0.5); m.x += ox * push; m.z += oz * push; } }
+    for (const o of G.mobs) { if (o === m || o.dying) continue; const ox = m.x - o.x, oz = m.z - o.z, od = Math.hypot(ox, oz), mn = m.r + o.r; if (od < mn && od > 1e-3) { const push = ((mn - od) / od) * (o.boss ? 1 : 0.5); m.x += ox * push; m.z += oz * push; } }
     if (!m.boss) { const p = G.world.collide({ x: m.x, z: m.z }, m.r * 0.8); m.x = p.x; m.z = p.z; }
-    const ground = G.world.height(m.x, m.z);
-    if (m.air) { m.vy -= 30 * dt; m.y += m.vy * dt; if (m.y <= ground) { m.y = ground; m.air = false; } } else m.y = ground;
-    m.mesh.position.set(m.x, m.y + (m.hop || 0), m.z); m.mesh.rotation.y = m.yaw;
-    animate(m, moving, dt);
-    // hit flash
-    if (m.flash > 0) { m.flash -= dt; for (const mt of m.flashMats) mt.emissive.setHex(m.flash > 0 ? 0x993322 : 0x000000); }
-    if (m.bar) { m.bar.visible = m.hp < m.maxHp; if (m.bar.visible) { m.bar.quaternion.copy(cam.quaternion); m.barFg.scale.x = Math.max(0.001, m.hp / m.maxHp); m.barFg.position.x = -(1 - m.barFg.scale.x) / 2; } }
-    // far away and not chasing: remove (they come back as new spawns)
-    if (!m.boss && !m.elite && dist > 110) { G.scene.remove(m.mesh); G.mobs.splice(i, 1); }
+    m.y = G.world.height(m.x, m.z);
+    m.moving = moving;
+    finishMesh(G, m, moving, dt);
+    // far from every player and not chasing: remove (new ones spawn near the players)
+    if (!m.boss && !m.elite && !m.aggro && G.targets().every((t) => Math.hypot(t.pos.x - m.x, t.pos.z - m.z) > 110)) { G.scene.remove(m.mesh); G.mobs.splice(i, 1); }
   }
+}
+// archers and mages are not very good shots: they aim at where you are, give or take a few metres
+function shoot(G, m, tgt) {
+  const d = m.def, from = [m.x - Math.sin(m.yaw) * 0.5, m.y + m.h * 0.75, m.z - Math.cos(m.yaw) * 0.5];
+  const ax = tgt.pos.x + (Math.random() - 0.5) * d.spread * 2, az = tgt.pos.z + (Math.random() - 0.5) * d.spread * 2, ay = tgt.pos.y + 1 + (Math.random() - 0.5) * 1.2;
+  const dx = ax - from[0], dy = ay - from[1], dz = az - from[2], dist = Math.hypot(dx, dy, dz) || 1, t = dist / d.arrow;
+  const v = [(dx / dist) * d.arrow, (dy / dist) * d.arrow + (d.orb ? 0 : 2 * t), (dz / dist) * d.arrow];
+  hz(G, { kind: "orb", p: from, v, dmg: m.dmg, homing: 0, life: 4, arrow: !d.orb, name: d.orb ? "En magikugle" : "En pil" });
+  startAct(m, d.orb ? "cast" : "shoot");
+  if (d.orb) sfx.orb([m.x, m.z]); else sfx.bow([m.x, m.z]);
+}
+// big slimes split in two when they die (host only)
+export function splitSlime(G, m) {
+  if (!m.def.split || m.size <= 0) return [];
+  const kids = [];
+  for (let k = 0; k < 2; k++) { const a = Math.random() * 6.28; const c = spawnMob(G, m.type, m.x + Math.cos(a) * 1.2, m.z + Math.sin(a) * 1.2, { elite: m.elite, aggro: true, tomb: m.tomb, size: m.size - 1 }); c.kx = Math.cos(a) * 5; c.kz = Math.sin(a) * 5; kids.push(c); }
+  return kids;
+}
+// a model monster falls over before it disappears
+export function dieAnim(G, m) {
+  const a = m.mesh.userData.anim;
+  if (a && !m.boss) { a.once("death", { hold: true }); m.dying = 1.6; if (m.bar) m.bar.visible = false; return true; }
+  G.scene.remove(m.mesh); return false;
 }
 
 // ---------------------------------------------------------------- boss brains: each picks an attack, winds up, does it, recovers
-function bossThink(G, b, dt, dist) {
-  const P = G.player.pos, u = b.mesh.userData; let moving = false;
-  b.st -= dt; b.atkT -= dt; b.summonT -= dt;
-  if (b.type === "witch") return witchThink(G, b, dt, dist);
+function bossThink(G, b, dt, tgt) {
+  const P = tgt.pos, dist = Math.hypot(P.x - b.x, P.z - b.z), u = b.mesh.userData; let moving = false;
+  b.st -= dt; b.summonT -= dt;
+  if (b.type === "witch") return witchThink(G, b, dt, tgt, dist);
   if (b.state === "chase") {
     face(b, P.x, P.z, dt, 3);
     if (dist > b.def.reach * 0.8) { moveToward(G, b, P.x, P.z, b.speed, dt); moving = true; }
@@ -273,76 +396,106 @@ function bossThink(G, b, dt, dist) {
     }
   } else if (b.state === "punch" || b.state === "swipe") {
     face(b, P.x, P.z, dt, 2.5);
-    u.armR.rotation.x = -2.6 * (1 - Math.max(0, b.st) / 0.6);
     if (b.st <= 0) {
-      const ang = Math.abs(angDiff(Math.atan2(-(P.x - b.x), -(P.z - b.z)), b.yaw));
-      if (dist < b.def.reach + 1 && ang < (b.state === "swipe" ? 1.0 : 0.7)) G.damagePlayer(b.dmg, b, b.def.name);
-      sfx.slam([b.x, b.z]); u.armR.rotation.x = 0.4; b.state = "recover"; b.st = 0.7;
+      for (const t of G.targets()) { if (!t.alive) continue; const d = Math.hypot(t.pos.x - b.x, t.pos.z - b.z), ang = Math.abs(angDiff(Math.atan2(-(t.pos.x - b.x), -(t.pos.z - b.z)), b.yaw)); if (d < b.def.reach + 1 && ang < (b.state === "swipe" ? 1.0 : 0.7)) G.hitPlayer(t.id, b.dmg, b, b.def.name); }
+      sfx.slam([b.x, b.z]); b.state = "recover"; b.st = 0.7;
     }
   } else if (b.state === "slam") {
-    u.armL.rotation.x = u.armR.rotation.x = -3.0 * (1 - Math.max(0, b.st) / 1.1);
     if (b.st <= 0 && b.sub === 0) {
-      b.sub = 1; u.armL.rotation.x = u.armR.rotation.x = 0.3; sfx.slam([b.x, b.z]); G.shake(0.6);
-      addRing(G, b.x, b.z, b.y, b.dmg * 0.9); G.burst(b.x, b.y + 0.3, b.z, 0x9c9488, 24);
-      if (b.level >= 2) setTimeout(() => { if (!b.dead) addRing(G, b.x, b.z, b.y, b.dmg * 0.9, 11); }, 650);
+      b.sub = 1; sfx.slam([b.x, b.z]);
+      hz(G, { kind: "ring", x: b.x, z: b.z, y: b.y, dmg: b.dmg * 0.9, speed: 13, max: 30 }); G.burst(b.x, b.y + 0.3, b.z, 0x9c9488, 24);
+      if (b.level >= 2) setTimeout(() => { if (!b.dead) hz(G, { kind: "ring", x: b.x, z: b.z, y: b.y, dmg: b.dmg * 0.9, speed: 11, max: 30 }); }, 650);
       b.state = "recover"; b.st = 1.0;
     }
   } else if (b.state === "boulders") {
-    u.armR.rotation.x = -2.8 * (1 - Math.max(0, b.st) / 0.8);
     if (b.st <= 0) {
-      const n = 2 + Math.min(4, b.level), from = new THREE.Vector3(b.x, b.y + b.def.h, b.z);
-      for (let k = 0; k < n; k++) { const a = Math.random() * 6.28, off = k === 0 ? 0 : 3 + Math.random() * 5; addMarker(G, P.x + Math.cos(a) * off, P.z + Math.sin(a) * off, 3, 1.3 + k * 0.12, b.dmg * 0.9, from); }
-      u.armR.rotation.x = 0.4; b.state = "recover"; b.st = 1.2;
+      const n = 2 + Math.min(4, b.level), from = [b.x, b.y + b.def.h, b.z];
+      for (let k = 0; k < n; k++) { const a = Math.random() * 6.28, off = k === 0 ? 0 : 3 + Math.random() * 5; hz(G, { kind: "marker", x: P.x + Math.cos(a) * off, z: P.z + Math.sin(a) * off, radius: 3, delay: 1.3 + k * 0.12, dmg: b.dmg * 0.9, from, name: "En kampesten" }); }
+      b.state = "recover"; b.st = 1.2;
     }
-  } else if (b.state === "breath") {
-    if (b.sub === 0) { face(b, P.x, P.z, dt, 3); u.head.rotation.x = -0.3; if (b.st <= 0) { b.sub = 1; b.st = 2.2 + 0.3 * b.level; u.breath.visible = true; sfx.fire([b.x, b.z]); } }
+  } else if (b.state === "breath" || b.state === "breath1") {
+    if (b.state === "breath") { face(b, P.x, P.z, dt, 3); u.head.rotation.x = -0.3; if (b.st <= 0) { b.state = "breath1"; b.st = 2.2 + 0.3 * b.level; sfx.fire([b.x, b.z]); } }
     else {
       face(b, P.x, P.z, dt, 0.9); u.head.rotation.x = 0.15; u.breath.scale.setScalar(0.9 + Math.sin(G.time * 30) * 0.1);
-      const ang = Math.abs(angDiff(Math.atan2(-(P.x - b.x), -(P.z - b.z)), b.yaw));
-      if (dist < 12.5 && ang < 0.38) G.damagePlayer(b.dmg * 0.9 * dt, b, "Ilden", true);
+      for (const t of G.targets()) { if (!t.alive) continue; const d = Math.hypot(t.pos.x - b.x, t.pos.z - b.z), ang = Math.abs(angDiff(Math.atan2(-(t.pos.x - b.x), -(t.pos.z - b.z)), b.yaw)); if (d < 12.5 && ang < 0.38) G.hitPlayer(t.id, b.dmg * 0.9 * dt, b, "Ilden", true); }
       if (Math.random() < dt * 4) sfx.fire([b.x, b.z]);
-      if (b.st <= 0) { u.breath.visible = false; u.head.rotation.x = 0; b.state = "recover"; b.st = 0.9; }
+      if (b.st <= 0) { u.head.rotation.x = 0; b.state = "recover"; b.st = 0.9; }
     }
   } else if (b.state === "leap") {
     if (b.sub === 0) {
-      face(b, P.x, P.z, dt, 4); b.mesh.scale.y = 0.85;
+      face(b, P.x, P.z, dt, 4);
       if (b.st <= 0) {
-        b.sub = 1; b.mesh.scale.y = 1; b.tx = P.x; b.tz = P.z; b.fx = b.x; b.fz = b.z; b.st = 1.0;
-        addMarker(G, b.tx, b.tz, 4.5, 1.0, b.dmg * 1.1, null, (h) => { addPool(G, h.x, h.z, 3.6, 6, 14 * (1 + 0.3 * (b.level - 1))); G.shake(0.7); });
+        b.sub = 1; b.tx = P.x; b.tz = P.z; b.fx = b.x; b.fz = b.z; b.st = 1.0;
+        hz(G, { kind: "marker", x: b.tx, z: b.tz, radius: 4.5, delay: 1.0, dmg: b.dmg * 1.1, name: "Ildtrolden", shake: 0.7, pool: { radius: 3.6, life: 6, dps: 14 * (1 + 0.3 * (b.level - 1)) } });
       }
     } else {
-      const k = 1 - Math.max(0, b.st); b.x = b.fx + (b.tx - b.fx) * k; b.z = b.fz + (b.tz - b.fz) * k;
-      b.hop = Math.sin(k * Math.PI) * 10;
+      const k = 1 - Math.max(0, b.st); b.x = b.fx + (b.tx - b.fx) * k; b.z = b.fz + (b.tz - b.fz) * k; b.hop = Math.sin(k * Math.PI) * 10;
       if (b.st <= 0) { b.hop = 0; b.state = "recover"; b.st = 1.0; }
     }
   } else if (b.state === "recover") {
-    if (u.armL) u.armL.rotation.x *= 0.9; if (u.armR) u.armR.rotation.x *= 0.9;
     if (b.st <= 0) { b.state = "chase"; b.atkT = Math.max(0.6, 2.2 - b.level * 0.25); }
   }
   return moving;
 }
-function witchThink(G, b, dt, dist) {
-  const P = G.player.pos, u = b.mesh.userData; let moving = false;
+function witchThink(G, b, dt, tgt, dist) {
+  const P = tgt.pos; let moving = false;
   face(b, P.x, P.z, dt, 4);
   if (b.state === "chase") {
-    // keep a middle distance
     if (dist < 9) { moveToward(G, b, b.x - (P.x - b.x), b.z - (P.z - b.z), b.speed, dt); moving = true; }
     else if (dist > 16) { moveToward(G, b, P.x, P.z, b.speed, dt); moving = true; }
-    else { b.orbit = (b.orbit || 1); const a = Math.atan2(b.z - P.z, b.x - P.x) + b.orbit * dt * 0.4; moveToward(G, b, P.x + Math.cos(a) * dist, P.z + Math.sin(a) * dist, b.speed, dt); moving = true; }
+    else { const a = Math.atan2(b.z - P.z, b.x - P.x) + dt * 0.4; moveToward(G, b, P.x + Math.cos(a) * dist, P.z + Math.sin(a) * dist, b.speed, dt); moving = true; }
     if (b.atkT <= 0) {
       const opts = ["orbs", "orbs", "burst", "teleport"]; if (b.summonT <= 0) opts.push("summon");
       b.state = opts[Math.floor(Math.random() * opts.length)]; b.st = { orbs: 0.5, burst: 0.8, teleport: 0.5, summon: 1.0 }[b.state];
     }
-  } else {
-    u.armR.rotation.x = -2.2; u.armL.rotation.x = b.state === "burst" || b.state === "summon" ? -2.2 : 0;
-    if (b.st <= 0) {
-      const from = new THREE.Vector3(b.x, b.y + 4.2, b.z);
-      if (b.state === "orbs") { const n = 2 + b.level; for (let k = 0; k < n; k++) { const a = b.yaw + (k - (n - 1) / 2) * 0.4; addOrb(G, from, new THREE.Vector3(-Math.sin(a) * 7, 1.5, -Math.cos(a) * 7), b.dmg, 1.4 + 0.2 * b.level); } sfx.orb([b.x, b.z]); }
-      if (b.state === "burst") { const n = 12 + 4 * b.level; from.y = b.y + 2.2; for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; addOrb(G, from, new THREE.Vector3(Math.cos(a) * 9, 0, Math.sin(a) * 9), b.dmg * 0.8, 0, 4); } sfx.orb([b.x, b.z]); }
-      if (b.state === "teleport") { G.burst(b.x, b.y + 2, b.z, 0x8040c0, 20); for (let t = 0; t < 30; t++) { const a = Math.random() * 6.28, d = 11 + Math.random() * 5, x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d; if (G.world.height(x, z) > 0.5) { b.x = x; b.z = z; break; } } G.burst(b.x, b.y + 2, b.z, 0x8040c0, 20); sfx.zap([b.x, b.z]); }
-      if (b.state === "summon") { b.summonT = 15; for (let k = 0; k < 2 + b.level; k++) { const a = (k / (2 + b.level)) * 6.28; const m = spawnMob(G, "skeleton", b.x + Math.cos(a) * 3, b.z + Math.sin(a) * 3, { aggro: true }); G.burst(m.x, m.y + 0.5, m.z, 0x8040c0, 10); } sfx.tomb([b.x, b.z]); }
-      u.armR.rotation.x = u.armL.rotation.x = 0; b.state = "chase"; b.atkT = Math.max(0.8, 2.4 - b.level * 0.25);
-    }
+  } else if (b.st <= 0) {
+    const from = [b.x, b.y + 4.2, b.z];
+    if (b.state === "orbs") { const n = 2 + b.level; for (let k = 0; k < n; k++) { const a = b.yaw + (k - (n - 1) / 2) * 0.4; hz(G, { kind: "orb", p: from, v: [-Math.sin(a) * 7, 1.5, -Math.cos(a) * 7], dmg: b.dmg, homing: 1.4 + 0.2 * b.level, life: 6, target: tgt.id }); } sfx.orb([b.x, b.z]); }
+    if (b.state === "burst") { const n = 12 + 4 * b.level; for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; hz(G, { kind: "orb", p: [b.x, b.y + 2.2, b.z], v: [Math.cos(a) * 9, 0, Math.sin(a) * 9], dmg: b.dmg * 0.8, homing: 0, life: 4 }); } sfx.orb([b.x, b.z]); }
+    if (b.state === "teleport") { G.burst(b.x, b.y + 2, b.z, 0x8040c0, 20); for (let t = 0; t < 30; t++) { const a = Math.random() * 6.28, d = 11 + Math.random() * 5, x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d; if (G.world.height(x, z) > 0.5) { b.x = x; b.z = z; break; } } G.burst(b.x, b.y + 2, b.z, 0x8040c0, 20); sfx.zap([b.x, b.z]); }
+    if (b.state === "summon") { b.summonT = 15; const n = 2 + b.level; for (let k = 0; k < n; k++) { const a = (k / n) * 6.28; const m = spawnMob(G, "skeleton", b.x + Math.cos(a) * 3, b.z + Math.sin(a) * 3, { aggro: true }); G.burst(m.x, m.y + 0.5, m.z, 0x8040c0, 10); } sfx.tomb([b.x, b.z]); }
+    b.state = "chase"; b.atkT = Math.max(0.8, 2.4 - b.level * 0.25);
   }
   return moving;
+}
+
+// ---------------------------------------------------------------- snapshots for the other players, and their puppets
+const r2 = (v) => Math.round(v * 100) / 100;
+export function mobSnapshot(G) {
+  return G.mobs.filter((m) => !m.dying).map((m) => ({ i: m.id, t: m.type, x: r2(m.x), z: r2(m.z), y: r2(m.y + (m.hop || 0)), r: r2(m.yaw), h: Math.round(m.hp), m: Math.round(m.maxHp), s: m.state, a: m.act, an: m.actName, z2: m.size, l: m.level || 0, e: m.elite ? 1 : 0, mv: m.moving ? 1 : 0 }));
+}
+export function applyMobSnapshot(G, list) {
+  const seen = new Set();
+  for (const s of list) {
+    seen.add(s.i);
+    let m = G.mobs.find((x) => x.id === s.i);
+    if (!m) {
+      if (BOSSES[s.t]) {
+        const def = BOSSES[s.t], mesh = BOSS_MESH[s.t](); mesh.userData.flashMats = ownMaterial(mesh);
+        m = { id: s.i, type: s.t, def, mesh, h: def.h, r: def.r, boss: true, level: s.l, x: s.x, z: s.z, y: s.y, yaw: s.r, t: 0, state: s.s, act: s.a, puppet: true }; sfx.roar([s.x, s.z]);
+      } else {
+        const { mesh, h, r } = buildMob(s.t, s.z2);
+        m = { id: s.i, type: s.t, def: MOBS[s.t], mesh, h, r, size: s.z2, x: s.x, z: s.z, y: s.y, yaw: s.r, t: Math.random() * 10, state: s.s, act: s.a, elite: !!s.e, puppet: true, speed: MOBS[s.t].speed }; addBar(m);
+      }
+      m.mesh.position.set(s.x, s.y, s.z); G.scene.add(m.mesh); G.mobs.push(m);
+    }
+    if (m.dying) continue;
+    if (s.h < m.hp - 0.5) m.flash = 0.12;
+    m.tx = s.x; m.tz = s.z; m.ty = s.y; m.tyaw = s.r; m.hp = s.h; m.maxHp = s.m; m.state = s.s; m.moving = !!s.mv;
+    if (s.a !== m.act) { m.act = s.a; playAct(m, s.an); }
+  }
+  for (let i = G.mobs.length - 1; i >= 0; i--) { const m = G.mobs[i]; if (!seen.has(m.id) && !m.dying) { G.scene.remove(m.mesh); G.mobs.splice(i, 1); } }
+}
+export function updatePuppets(G, dt) {
+  const k = Math.min(1, dt * 10);
+  for (let i = G.mobs.length - 1; i >= 0; i--) {
+    const m = G.mobs[i];
+    if (m.dying) { m.dying -= dt; animate(m, false, dt); if (m.dying <= 0) { G.scene.remove(m.mesh); G.mobs.splice(i, 1); } continue; }
+    if (m.tx === undefined) continue;
+    m.x += (m.tx - m.x) * k; m.z += (m.tz - m.z) * k; m.y += (m.ty - m.y) * k; m.yaw += angDiff(m.tyaw, m.yaw) * k;
+    m.mesh.position.set(m.x, m.y, m.z); m.mesh.rotation.y = m.yaw;
+    animate(m, m.moving, dt);
+    if (m.flash > 0) { m.flash -= dt; for (const mt of m.mesh.userData.flashMats || []) if (mt.emissive) mt.emissive.setHex(m.flash > 0 ? 0x993322 : 0); }
+    if (m.bar) { m.bar.visible = m.hp < m.maxHp; if (m.bar.visible) { m.bar.quaternion.copy(G.camera.quaternion); m.barFg.scale.x = Math.max(0.001, m.hp / m.maxHp); m.barFg.position.x = -(1 - m.barFg.scale.x) / 2; } }
+  }
 }
