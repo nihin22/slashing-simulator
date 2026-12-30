@@ -13,7 +13,7 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 - Slash monsters to get **coins**. Monsters only attack when you come within their range. Skeleton archers and mages shoot from a distance, but not very precisely.
 - Spend coins on **chests**: 20, 60, 150 or 300 coins. The dearer the chest, the better the odds of rare, epic and legendary **power-ups**. Power-ups stack without limit. Tab shows yours, all power-ups in the game and the chest odds.
 - **Tombstones** wake three monsters of one kind: grave guardians (hit hard), ghosts (teleport behind you), bomb skeletons (run in and explode), skeleton archers (shoot from afar) or giant slimes (split when they die). Beat all three for a free golden chest.
-- The smiths also sell **crossbows** for shooting from a distance; your bolts stick in trees too. Every weapon has a **special attack** on right click, and you can **dodge roll**.
+- The smiths also sell **crossbows** (hold to keep shooting) and **bows** (hold to draw: the longer, the harder) for shooting from a distance, with endless arrows; they stick in trees too. Tap the attack button for a normal blow, hold it for a heavy **overhead blow**. Every weapon has a **special attack** on right click, and you can **dodge roll**.
 - Some nights a **travelling merchant** stands somewhere on the island (gold star on the map) and sells epic and legendary power-ups. The smiths also sell **companions**: a wolf pup that bites and a little dragon that shoots fire.
 - **G** puts a **marker** where you look, for you and your friends (beam in the world and a ring on the map).
 - When a run ends you get **relic dust**. Spend it under Relikvier in the menu on small lasting bonuses (start coins, health, damage, coins). Kept in your own browser.
@@ -33,8 +33,8 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 | Space | Jump |
 | F, or tap a direction twice | Dodge roll (uses stamina, cannot be hit while rolling) |
 | Right click | Special attack: sword lunge, axe spin or crossbow volley |
-| 1 / 2, mouse wheel | Sword or crossbow |
-| Left click | Slash (hold to keep slashing) |
+| 1 / 2 / 3, mouse wheel | Sword, crossbow or bow (hold to draw the bow). Arrows never run out |
+| Left click | Slash (axes chop). Hold and release for a heavy overhead blow |
 | E | Open chest, wake tombstone, talk to a smith |
 | Q | Drink a healing potion |
 | Tab | Power-ups |

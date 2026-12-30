@@ -93,6 +93,12 @@ export const BOWS = [
   { id: "heavy", name: "Tung armbrøst", dmg: 36, time: 0.95, speed: 55, price: 900, model: "crossbow_2handed", desc: "Langsom, men pilene slår hårdt." },
   { id: "crystalbow", name: "Krystalarmbrøst", dmg: 72, time: 0.75, speed: 62, price: 2600, model: "crossbow_2handed", tint: 0x9fe9ff, glow: 0x1a5a77, desc: "Skyder lysende pile." },
 ];
+// bows: hold the button to draw; the longer you draw, the harder and further the arrow flies. Arrows never run out.
+export const LONGBOWS = [
+  { id: "short", name: "Kortbue", dmg: 22, speed: 60, draw: 0.7, price: 150, model: "longbow", color: 0x8b5a2b, desc: "Hurtig at spænde." },
+  { id: "long", name: "Langbue", dmg: 48, speed: 70, draw: 0.95, price: 700, model: "longbow", color: 0x6b4423, size: 1.2, desc: "Rækker langt og slår hårdt." },
+  { id: "elven", name: "Alferbue", dmg: 95, speed: 80, draw: 0.85, price: 2200, model: "longbow", color: 0xd8f4ff, glow: 0x2a6a88, size: 1.15, desc: "Pilene lyser og flyver næsten lige." },
+];
 export const ARMORS = [
   { id: "none", name: "Ingen rustning", block: 0, hp: 0, price: 0, desc: "Bare dit tøj." },
   { id: "leather", name: "Læderrustning", block: 0.1, hp: 10, price: 80, desc: "Let og billig." },

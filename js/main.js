@@ -2,7 +2,7 @@
 // Play alone or with friends (peer-to-peer with PeerJS: the host's browser runs the monsters, the others send what they do).
 import * as THREE from "three";
 import { createWorld, ISLAND_R, SIZE, TOMB_TYPES } from "./world.js";
-import { POWERUPS, RARITY, RARITIES, byId, rollPowerup, stats, WEAPONS, BOWS, ARMORS, POTION, CHESTS, chestDef, oddsText, DIFFICULTY } from "./powerups.js";
+import { POWERUPS, RARITY, RARITIES, byId, rollPowerup, stats, WEAPONS, BOWS, LONGBOWS, ARMORS, POTION, CHESTS, chestDef, oddsText, DIFFICULTY } from "./powerups.js";
 import { MOBS, BOSSES, spawnMob, spawnBoss, updateMobs, updateHazards, clearHazards, makeHazard, mobSnapshot, applyMobSnapshot, updatePuppets, splitSlime, dieAnim } from "./mobs.js";
 import { initAudio, sfx, setListener, setMusic, toggleMusic, volume, setVolume } from "./audio.js";
 import { modelsReady, makeCharacter, makeWeapon, holdWeapon } from "./models.js";
@@ -51,7 +51,7 @@ const P = {
   pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: Math.PI, pitch: 0, name: "",
   hp: 100, stamina: 100, staminaT: 0, coins: 0, n: {}, weapon: WEAPONS[0], armor: ARMORS[0], owned: { wood: true }, ownedArmor: { none: true }, onGround: true, airLeft: 0,
   attackCd: 0, swingT: -1, swingHit: false, swings: 0, hitCount: 0, iframe: 0, dead: false, potions: 0,
-  bow: null, ownedBows: {}, pet: null, ownedPets: {}, slot: "melee", specialCd: 0, dash: 0, spin: 0, spinTick: 0, roll: 0, rollDir: new THREE.Vector3(), dashHit: new Set(), lastTap: {},
+  bow: null, ownedBows: {}, longbow: null, ownedLong: {}, charging: false, chargeT: 0, swingType: "slash", pet: null, ownedPets: {}, slot: "melee", specialCd: 0, dash: 0, spin: 0, spinTick: 0, roll: 0, rollDir: new THREE.Vector3(), dashHit: new Set(), lastTap: {},
 };
 let S = stats(P.n, P.weapon, P.armor);
 // relics: lasting bonuses between runs, bought with relic dust (kept in this browser only)
@@ -96,6 +96,7 @@ const hand = new THREE.Group(); camera.add(hand); hand.scale.setScalar(0.5);
 const handPivot = new THREE.Group(); hand.add(handPivot);
 function buildWeapon() {
   handPivot.clear();
+  if (P.slot === "longbow" && P.longbow) { const m = makeWeapon(P.longbow); m.position.set(-0.55, 0.45, 0.1); m.rotation.set(0, 0, 0.12); handPivot.add(m); return; }
   if (P.slot === "bow" && P.bow) {
     const m = makeWeapon(P.bow);
     if (m) { m.rotation.set(0, Math.PI, 0); const box = new THREE.Box3().setFromObject(m), len = box.max.z - box.min.z; m.scale.multiplyScalar(1.6 / len); m.position.set(-0.3, 0.3, 0.2); handPivot.add(m); }
@@ -120,12 +121,25 @@ buildWeapon();
 function animateHand(moving) {
   const bob = moving && P.onGround ? Math.sin(G.time * 11) * 0.025 : 0;
   hand.position.set(0.42, -0.38 + bob, -0.7); hand.visible = !P.dead;
+  const HEAVY = heavyTime();
+  if (P.slot === "longbow") {
+    const b = handPivot.children[0]?.userData.bow, draw = P.charging ? Math.min(1, P.chargeT / P.longbow.draw) : 0;
+    if (b) b.string.position.x = b.endX - draw * 0.4;
+    handPivot.rotation.set(0, 0, 0); handPivot.position.set(0, 0, draw * 0.1); return;
+  }
+  if (P.charging && P.slot === "melee") {
+    // raising the weapon for an overhead blow
+    const e = Math.min(1, P.chargeT / HEAVY), full = e >= 1 ? Math.sin(G.time * 30) * 0.02 : 0;
+    handPivot.rotation.set(-0.7 + e * 1.3 + full, 0, 0.35 - e * 0.25); handPivot.position.set(-e * 0.2, e * 0.3, e * 0.1); return;
+  }
   if (P.slot === "bow") { handPivot.rotation.set(0, 0, 0); handPivot.position.set(0, P.attackCd > 0 ? -0.08 * Math.max(0, P.attackCd / S.attackTime) : 0, 0); return; }
   if (P.spin > 0) { handPivot.rotation.set(-1.5, G.time * 18, 0.4); handPivot.position.set(-0.3, 0, -0.2); return; }
   if (P.dash > 0) { handPivot.rotation.set(-1.6, 0, 0.2); handPivot.position.set(-0.3, 0.1, -0.5); return; }
   if (P.swingT >= 0) {
     const t = P.swingT, k = t < 0.45 ? t / 0.45 : 1 - (t - 0.45) / 0.55, e = 1 - (1 - k) * (1 - k);
-    handPivot.rotation.set(-0.7 - e * 1.1, e * 0.5, 0.35 + e * 1.0); handPivot.position.set(-e * 0.5, e * 0.1, -e * 0.25);
+    if (P.swingType === "heavy") { handPivot.rotation.set(0.6 - e * 2.9, 0, 0.1); handPivot.position.set(-0.2 + e * 0.05, 0.3 - e * 0.6, 0.1 - e * 0.4); }        // overhead: from high above down in front
+    else if (P.swingType === "chop") { handPivot.rotation.set(-0.2 - e * 2.0, e * 0.2, 0.3 - e * 0.2); handPivot.position.set(-e * 0.2, 0.15 - e * 0.4, -e * 0.25); } // axe: a downward chop
+    else { handPivot.rotation.set(-0.7 - e * 1.1, e * 0.5, 0.35 + e * 1.0); handPivot.position.set(-e * 0.5, e * 0.1, -e * 0.25); }                                // sword: a diagonal slash
   } else { handPivot.rotation.set(-0.7, 0, 0.35); handPivot.position.set(0, 0, 0); }
 }
 
@@ -261,26 +275,43 @@ function hitMob(id, dmg, opts = {}) {
 const fwd = new THREE.Vector3();
 function attack() {
   if (P.attackCd > 0 || P.dead || !G.started || anyModal() || P.spin > 0 || P.dash > 0) return;
-  if (P.slot === "bow" && P.bow) { P.attackCd = bowTime(); P.swings++; shootArrow(0); sfx.shoot(); return; }
-  P.attackCd = S.attackTime; P.swingT = 0; P.swingHit = false; P.swings++; sfx.swing();
+  if (P.slot === "bow" && P.bow) { P.attackCd = bowTime(); P.swings++; shootArrow(0, P.bow, 1); sfx.shoot(); return; }
+  if (P.slot !== "melee") return;
+  P.attackCd = S.attackTime; P.swingT = 0; P.swingHit = false; P.swings++; P.swingType = P.weapon.axe ? "chop" : "slash"; sfx.swing();
+}
+const heavyTime = () => Math.max(0.45, S.attackTime * 1.1);
+function heavyAttack() {
+  if (P.dead || !G.started || anyModal() || P.spin > 0 || P.dash > 0) return;
+  P.attackCd = S.attackTime * 1.5; P.swingT = 0; P.swingHit = false; P.swings++; P.swingType = "heavy"; sfx.special();
+}
+function shootLongbow(power) {
+  if (!P.longbow || P.attackCd > 0) return;
+  P.attackCd = 0.25; P.swings++; shootArrow(0, P.longbow, power); sfx.shoot();
+}
+function releaseCharge() {
+  if (!P.charging) return; P.charging = false;
+  if (P.slot === "melee") { if (P.chargeT >= heavyTime()) heavyAttack(); else if (P.attackCd > 0) P.queued = true; else attack(); } // a quick click during a swing comes right after it
+  else if (P.slot === "longbow" && P.chargeT > 0.12) shootLongbow(Math.min(1, P.chargeT / P.longbow.draw));
+  P.chargeT = 0;
 }
 // ---------------------------------------------------------------- crossbow arrows (your own; they hit monsters and stick in trees)
 const bowTime = () => P.bow.time / (1 + 0.1 * (P.n.atkspd || 0));
-const bowDamage = () => P.bow.dmg * (1 + 0.1 * (P.n.dmg || 0) + 0.25 * (P.n.giant || 0));
 const myArrows = [], arrowG = new THREE.BoxGeometry(0.05, 0.05, 0.9), arrowM = new THREE.MeshBasicMaterial({ color: 0x5a3a1a }), arrowGlowM = new THREE.MeshBasicMaterial({ color: 0x9fe9ff });
 const look3 = new THREE.Vector3();
-function shootArrow(spread) {
+function shootArrow(spread, def = P.bow, power = 1) {
   const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch + (Math.random() - 0.5) * spread, P.yaw + (Math.random() - 0.5) * spread * 2, 0, "YXZ"));
-  const mesh = new THREE.Mesh(arrowG, P.bow.glow ? arrowGlowM : arrowM); scene.add(mesh);
+  const mesh = new THREE.Mesh(arrowG, def.glow ? arrowGlowM : arrowM); scene.add(mesh);
   const pos = new THREE.Vector3(P.pos.x, P.pos.y + 1.55, P.pos.z).addScaledVector(dir, 0.6);
-  myArrows.push({ pos, vel: dir.multiplyScalar(P.bow.speed), mesh, life: 3, stuck: false, hit: new Set() });
+  const bow = def.draw !== undefined, speed = def.speed * (bow ? 0.4 + 0.6 * power : 1);
+  const dmg = def.dmg * (1 + 0.1 * (P.n.dmg || 0) + 0.25 * (P.n.giant || 0)) * (bow ? 0.25 + 0.75 * power * power : 1);
+  myArrows.push({ pos, vel: dir.multiplyScalar(speed), mesh, life: 3, stuck: false, hit: new Set(), dmg, grav: def.glow ? 3 : 6 });
 }
 function updateArrows(dt) {
   for (let i = myArrows.length - 1; i >= 0; i--) {
     const a = myArrows[i]; a.life -= dt;
     if (a.life <= 0) { scene.remove(a.mesh); myArrows.splice(i, 1); continue; }
     if (a.stuck) continue;
-    a.vel.y -= 6 * dt;
+    a.vel.y -= a.grav * dt;
     const steps = Math.max(1, Math.ceil((a.vel.length() * dt) / 0.3));
     for (let k = 0; k < steps && !a.stuck; k++) {
       a.pos.addScaledVector(a.vel, dt / steps);
@@ -288,7 +319,7 @@ function updateArrows(dt) {
       for (const m of G.mobs) {
         if (m.dying || m.dead || a.hit.has(m.id)) continue;
         if (Math.hypot(m.x - a.pos.x, m.z - a.pos.z) < m.r + 0.35 && a.pos.y > m.y - 0.2 && a.pos.y < m.y + m.h + 0.3) {
-          a.hit.add(m.id); const crit = Math.random() < S.crit, dmg = bowDamage() * (crit ? 2 : 1);
+          a.hit.add(m.id); const crit = Math.random() < S.crit, dmg = a.dmg * (crit ? 2 : 1);
           hitMob(m.id, dmg, { crit }); sfx.hit([m.x, m.z], crit); if (S.lifesteal) P.hp = Math.min(S.maxHp, P.hp + dmg * S.lifesteal);
           G.burst(a.pos.x, a.pos.y, a.pos.z, crit ? 0xffd23a : 0xff5544, 5, 3); a.life = 0; break;
         }
@@ -299,10 +330,10 @@ function updateArrows(dt) {
 }
 // ---------------------------------------------------------------- special attacks (right click): sword lunge, axe spin, crossbow volley
 const SPECIAL_CD = 6;
-function specialName() { return P.slot === "bow" ? "Pileregn" : P.weapon.axe ? "Snurretur" : "Fremstød"; }
+function specialName() { return P.slot === "bow" || P.slot === "longbow" ? "Pileregn" : P.weapon.axe ? "Snurretur" : "Fremstød"; }
 function special() {
   if (P.specialCd > 0 || P.dead || anyModal()) return;
-  if (P.slot === "bow" && P.bow) { for (let k = 0; k < 6; k++) shootArrow(0.12); sfx.shoot(); P.specialCd = SPECIAL_CD; return; }
+  if ((P.slot === "bow" && P.bow) || (P.slot === "longbow" && P.longbow)) { const d = P.slot === "bow" ? P.bow : P.longbow; for (let k = 0; k < 6; k++) shootArrow(0.12, d, 1); sfx.shoot(); P.specialCd = SPECIAL_CD; return; }
   sfx.special(); P.specialCd = SPECIAL_CD + (P.weapon.axe ? 1 : 0); P.swings++;
   if (P.weapon.axe) { P.spin = 1.0; P.spinTick = 0; }
   else { P.dash = 0.28; P.dashHit.clear(); }
@@ -403,6 +434,19 @@ function tryRoll(dirKey) {
 function swingHits() {
   P.swingHit = true;
   fwd.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw));
+  if (P.swingType === "heavy") {
+    const ix = P.pos.x + fwd.x * 2, iz = P.pos.z + fwd.z * 2; sfx.slam([ix, iz]); G.shake(0.3); G.burst(ix, world.height(ix, iz) + 0.2, iz, 0xc9b48a, 22, 7);
+    for (const m of G.mobs) {
+      if (m.dying || m.dead) continue;
+      const dx = m.x - P.pos.x, dz = m.z - P.pos.z, d = Math.hypot(dx, dz), dot = d > 0.01 ? (dx * fwd.x + dz * fwd.z) / d : 1;
+      const direct = d < S.range + 0.8 + m.r && dot > 0.55, splash = Math.hypot(m.x - ix, m.z - iz) < 2.4 + m.r;
+      if (!direct && !splash) continue;
+      const crit = Math.random() < S.crit, dmg = S.damage * (direct ? 2.6 : 0.9) * (crit ? 2 : 1), kb = m.boss ? 1 : 7;
+      hitMob(m.id, dmg, { crit, fire: S.fire ? S.fire * (1 + 0.1 * (P.n.dmg || 0)) : 0, kx: (dx / (d || 1)) * kb, kz: (dz / (d || 1)) * kb }); sfx.hit([m.x, m.z], crit);
+      if (S.lifesteal) P.hp = Math.min(S.maxHp, P.hp + dmg * S.lifesteal);
+    }
+    return;
+  }
   const hits = [];
   for (const m of G.mobs) {
     if (m.dying || m.dead) continue;
@@ -750,7 +794,7 @@ function applyRemoteState(id, s) {
   r.aid = s.a; r.tpos.set(s.x, s.y, s.z); r.tyaw = s.yaw; r.hp = s.hp; r.max = s.max; r.at = performance.now();
   // a shield on the arm once they have bought armour
   const shield = r.mesh.userData.model?.getObjectByName("Round_Shield"); if (shield) shield.visible = !!s.a && s.a !== "none";
-  if (s.w && s.w !== r.wid) { r.wid = s.w; const w = WEAPONS.find((x) => x.id === s.w) || BOWS.find((x) => x.id === s.w); if (w) holdWeapon(r.mesh, w); }
+  if (s.w && s.w !== r.wid) { r.wid = s.w; const w = WEAPONS.find((x) => x.id === s.w) || BOWS.find((x) => x.id === s.w) || LONGBOWS.find((x) => x.id === s.w); if (w) holdWeapon(r.mesh, w); }
   if (r.first) { r.pos.copy(r.tpos); r.yaw = s.yaw; r.first = false; }
   if (s.pt && s.pt !== r.pt) { if (r.petMesh) scene.remove(r.petMesh); r.petMesh = petMesh(s.pt); scene.add(r.petMesh); r.ppos = new THREE.Vector3(s.px, 0, s.pz); }
   if (!s.pt && r.petMesh) { scene.remove(r.petMesh); r.petMesh = null; }
@@ -759,7 +803,7 @@ function applyRemoteState(id, s) {
   if (s.dead && !r.dead) a?.once("death", { hold: true });
   if (!s.dead && r.dead) a?.loop("idle");
   r.dead = !!s.dead;
-  if (s.sw !== r.sw) { r.sw = s.sw; if (!r.dead) a?.once("attack", { speed: 1.6 }); }
+  if (s.sw !== r.sw) { r.sw = s.sw; if (!r.dead) a?.once(s.st === "heavy" ? "heavy" : s.st === "slash" ? "slash" : "attack", { speed: s.st === "heavy" ? 1.1 : 1.6 }); }
 }
 function updateRemotes(dt) {
   for (const r of Object.values(G.remotes)) {
@@ -781,7 +825,7 @@ function broadcast(msg, except) { if (G.mode !== "host") return; for (const [id,
 function sendTo(id, msg) { const c = conns[id]; if (c && c.open) c.send(msg); }
 function sendHost(msg) { if (hostConn && hostConn.open) hostConn.send(msg); }
 function bannerAll(title, sub) { banner(title, sub); broadcast({ t: "ev", e: "banner", title, sub }); }
-function myState() { return { n: P.name, x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), yaw: +P.yaw.toFixed(2), hp: Math.round(P.hp), max: Math.round(S.maxHp), dead: P.dead ? 1 : 0, sw: P.swings, pt: pet ? pet.def.id : 0, px: pet ? +pet.x.toFixed(1) : 0, pz: pet ? +pet.z.toFixed(1) : 0, w: P.slot === "bow" && P.bow ? P.bow.id : P.weapon.id, a: P.armor.id }; }
+function myState() { return { n: P.name, x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), yaw: +P.yaw.toFixed(2), hp: Math.round(P.hp), max: Math.round(S.maxHp), dead: P.dead ? 1 : 0, sw: P.swings, pt: pet ? pet.def.id : 0, px: pet ? +pet.x.toFixed(1) : 0, pz: pet ? +pet.z.toFixed(1) : 0, w: P.slot === "bow" && P.bow ? P.bow.id : P.slot === "longbow" && P.longbow ? P.longbow.id : P.weapon.id, st: P.swingType, a: P.armor.id }; }
 function startHosting() {
   G.code = makeCode(); peer = new Peer(PREFIX + G.code);
   peer.on("open", () => { G.mode = "host"; toast(`Spillet er åbent for venner. Koden er ${G.code}`, "good"); renderCode(); });
@@ -895,17 +939,21 @@ addEventListener("keydown", (e) => {
   if (k === " ") jump();
   if (k === "f") tryRoll();
   if (k === "g") placePing();
-  if (k === "1" && P.slot !== "melee") { P.slot = "melee"; buildWeapon(); }
+  if (k === "1" && P.slot !== "melee") { P.slot = "melee"; P.charging = false; buildWeapon(); }
+  if (k === "3") { if (!P.longbow) toast("Du har ingen bue endnu. Køb en hos smeden.", "bad"); else if (P.slot !== "longbow") { P.slot = "longbow"; P.charging = false; buildWeapon(); } }
   if (k === "2") { if (!P.bow) toast("Du har ingen armbrøst endnu. Køb en hos smeden.", "bad"); else if (P.slot !== "bow") { P.slot = "bow"; buildWeapon(); } }
   if ("wasd".includes(k) && k.length === 1) { const now = performance.now(); if (now - (P.lastTap[k] || 0) < 260) tryRoll(k); P.lastTap[k] = now; }
 });
 addEventListener("contextmenu", (e) => e.preventDefault());
 // closing the tab by accident (for example Ctrl+W) asks first while a game is running
 addEventListener("beforeunload", (e) => { if (G.started && $("dead").hidden) { e.preventDefault(); e.returnValue = ""; } });
-addEventListener("wheel", (e) => { if (!locked || !P.bow) return; P.slot = P.slot === "bow" ? "melee" : "bow"; buildWeapon(); });
+addEventListener("wheel", (e) => { if (!locked) return; const slots = ["melee", ...(P.bow ? ["bow"] : []), ...(P.longbow ? ["longbow"] : [])]; if (slots.length < 2) return; const i = slots.indexOf(P.slot); P.slot = slots[(i + (e.deltaY > 0 ? 1 : slots.length - 1)) % slots.length]; P.charging = false; buildWeapon(); });
 addEventListener("keyup", (e) => { const k = e.key.toLowerCase(); keys[k] = false; if (k === "tab" && tabOpen) { tabOpen = false; if (pausedFrom !== "panel") closePowers(); } });
-addEventListener("mousedown", (e) => { if (e.button === 0) { keys.mouse = true; if (locked) attack(); } if (e.button === 2 && locked) special(); });
-addEventListener("mouseup", (e) => { if (e.button === 0) keys.mouse = false; });
+addEventListener("mousedown", (e) => {
+  if (e.button === 0) { keys.mouse = true; if (locked && !P.dead && !anyModal()) { if (P.slot === "bow") attack(); else { P.charging = true; P.chargeT = 0; } } }
+  if (e.button === 2 && locked) special();
+});
+addEventListener("mouseup", (e) => { if (e.button === 0) { keys.mouse = false; releaseCharge(); } });
 addEventListener("mousemove", (e) => { if (!locked) return; const s = 0.0022 * settings.sens; P.yaw -= e.movementX * s; P.pitch = clamp(P.pitch - e.movementY * s, -1.45, 1.45); });
 document.addEventListener("pointerlockchange", () => {
   locked = document.pointerLockElement === canvas;
@@ -964,9 +1012,11 @@ $("b-relics-close").onclick = () => { $("relics").hidden = true; };
 const mv = new THREE.Vector3();
 function updatePlayer(dt) {
   P.attackCd -= dt; P.iframe -= dt;
-  if (P.swingT >= 0) { P.swingT += dt / S.attackTime; if (!P.swingHit && P.swingT >= 0.35) swingHits(); if (P.swingT >= 1) P.swingT = -1; }
+  if (P.swingT >= 0) { P.swingT += dt / (S.attackTime * (P.swingType === "heavy" ? 1.3 : 1)); if (!P.swingHit && P.swingT >= 0.35) swingHits(); if (P.swingT >= 1) P.swingT = -1; }
   const controls = !P.dead && !anyModal();
-  if (controls && P.attackCd <= 0 && keys.mouse && locked) attack();
+  if (controls && P.attackCd <= 0 && keys.mouse && locked && P.slot === "bow") attack(); // the crossbow keeps shooting while held
+  if (P.queued && P.attackCd <= 0) { P.queued = false; if (controls) attack(); }
+  if (P.charging) { if (!controls) { P.charging = false; P.chargeT = 0; } else { const before = P.chargeT; P.chargeT += dt; if (P.slot === "melee" && before < heavyTime() && P.chargeT >= heavyTime()) sfx.coin(); } }
   const f = controls ? (keys.w ? 1 : 0) - (keys.s ? 1 : 0) : 0, s = controls ? (keys.d ? 1 : 0) - (keys.a ? 1 : 0) : 0;
   mv.set(s, 0, -f); if (mv.lengthSq() > 0) mv.normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, P.yaw);
   const sprint = controls && keys.shift && mv.lengthSq() > 0 && P.stamina > 1;
@@ -1023,7 +1073,13 @@ function renderShop() {
     else if (P.ownedArmor[a.id]) list.appendChild(shopRow(a.name, desc, "Tag på", { onclick: () => { P.armor = a; restat(); renderShop(); } }));
     else list.appendChild(shopRow(a.name, desc, `Køb (${a.price})`, { primary: true, disabled: P.coins < a.price, onclick: () => { if (P.coins < a.price) return; P.coins -= a.price; P.ownedArmor[a.id] = true; P.armor = a; restat(); sfx.buy(); renderShop(); } }));
   }
-  head("Armbrøster (skift med 1 og 2)");
+  head("Buer (tast 3, hold knappen nede for at spænde)");
+  for (const b of LONGBOWS) {
+    const desc = `${b.desc} Op til ${b.dmg} skade, fuldt spændt på ${b.draw} sek. Uendelige pile.`;
+    if (P.ownedLong[b.id]) list.appendChild(shopRow(b.name, desc, P.longbow && P.longbow.id === b.id ? "I brug" : "Brug", { disabled: P.longbow && P.longbow.id === b.id, onclick: () => { P.longbow = b; P.slot = "longbow"; buildWeapon(); renderShop(); } }));
+    else list.appendChild(shopRow(b.name, desc, `Køb (${b.price})`, { primary: true, disabled: P.coins < b.price, onclick: () => { if (P.coins < b.price) return; P.coins -= b.price; P.ownedLong[b.id] = true; P.longbow = b; P.slot = "longbow"; buildWeapon(); sfx.buy(); renderShop(); } }));
+  }
+  head("Armbrøster (tast 2, skyder så længe du holder knappen nede)");
   for (const b of BOWS) {
     const desc = `${b.desc} Skade ${b.dmg}, ${(1 / b.time).toFixed(1)} skud i sek.`;
     if (P.ownedBows[b.id]) list.appendChild(shopRow(b.name, desc, P.bow && P.bow.id === b.id ? "I brug" : "Brug", { disabled: P.bow && P.bow.id === b.id, onclick: () => { P.bow = b; P.slot = "bow"; buildWeapon(); renderShop(); } }));
@@ -1080,7 +1136,7 @@ let codeT = 0;
 function updateHUD(dt) {
   $("hp-fill").style.width = (clamp(P.hp / S.maxHp, 0, 1) * 100) + "%"; txt("hp-text", `${Math.ceil(Math.max(0, P.hp))} / ${Math.round(S.maxHp)}`);
   $("st-fill").style.width = (clamp(P.stamina / S.stamina, 0, 1) * 100) + "%";
-  txt("coins", `${P.coins} mønter`); txt("slot", `${P.slot === "bow" && P.bow ? P.bow.name : P.weapon.name}${P.bow ? " (1/2 skifter)" : ""} · Højreklik: ${specialName()} ${P.specialCd > 0 ? `(${Math.ceil(P.specialCd)} s)` : "klar"}`); txt("potions", P.potions ? `${P.potions} eliksir (Q)` : "");
+  txt("coins", `${P.coins} mønter`); txt("slot", `${P.slot === "bow" && P.bow ? P.bow.name : P.slot === "longbow" && P.longbow ? P.longbow.name : P.weapon.name}${P.bow || P.longbow ? " (1/2/3 skifter)" : ""}${P.slot === "melee" ? " · Hold venstreklik: overhåndsslag" : ""} · Højreklik: ${specialName()} ${P.specialCd > 0 ? `(${Math.ceil(P.specialCd)} s)` : "klar"}`); txt("potions", P.potions ? `${P.potions} eliksir (Q)` : "");
   txt("day", `Dag ${G.day}`); txt("goal", G.hearts.lit ? `Mål: besejr ${bossName("warden")}` : `Mål: bosshjerter ${G.hearts.got.length}/3, så fyrtårnet`); txt("clock", G.night ? `Morgen om ${fmt(CYCLE - G.tod)}` : `Nat om ${fmt(DAY_LEN - G.tod)}`);
   $("clock").className = G.night ? "night" : "";
   const it = nearestInteract();
@@ -1096,6 +1152,8 @@ function updateHUD(dt) {
   const boss = G.mobs.find((m) => m.boss && !m.dying);
   $("bossbar").hidden = !boss;
   if (boss) { txt("boss-name", `${boss.def.name}${boss.level > 1 ? ` (niveau ${boss.level})` : ""}`); $("boss-fill").style.width = (clamp(boss.hp / boss.maxHp, 0, 1) * 100) + "%"; }
+  const ch = P.charging ? Math.min(1, P.chargeT / (P.slot === "longbow" && P.longbow ? P.longbow.draw : heavyTime())) : 0;
+  $("cross").style.transform = `scale(${1 + ch * 2.5})`; $("cross").style.background = ch >= 1 ? "#ffd23a" : ch > 0 ? "#ffb070" : "#fff";
   hurtA = Math.max(0, hurtA - dt * 1.5); $("hurt").style.opacity = String(P.dead ? 0.5 : hurtA + (P.hp / S.maxHp < 0.3 ? 0.25 + Math.sin(G.time * 6) * 0.1 : 0));
   $("downed").hidden = !(P.dead && online());
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $("banner").hidden = true; }
@@ -1242,4 +1300,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-if (location.hash === "#debug") window.__slash = { G, P, keys, hostTravel, win, WEAPONS, ARMORS, BOWS, buildWeapon, special, tryRoll, hostNight, myArrows, setPet, hostMerchant, placePing, get merchant() { return merchant; }, get pet() { return pet; }, relics, renderRelics, openMerchant, pings, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };
+if (location.hash === "#debug") window.__slash = { G, P, keys, hostTravel, win, LONGBOWS, releaseCharge, heavyAttack, WEAPONS, ARMORS, BOWS, buildWeapon, special, tryRoll, hostNight, myArrows, setPet, hostMerchant, placePing, get merchant() { return merchant; }, get pet() { return pet; }, relics, renderRelics, openMerchant, pings, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };

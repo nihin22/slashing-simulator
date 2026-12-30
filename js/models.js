@@ -21,12 +21,27 @@ export const modelsReady = Promise.all([
 // clip names used for each move
 const MOVES = {
   idle: ["Idle"], walk: ["Walking_D_Skeletons", "Walking_A"], run: ["Running_A"], hit: ["Hit_A"], death: ["Death_A"], jump: ["Jump_Idle"], cheer: ["Cheer"],
-  attack: ["1H_Melee_Attack_Chop", "1H_Melee_Attack_Slice_Diagonal"], heavy: ["2H_Melee_Attack_Chop", "1H_Melee_Attack_Chop"], shoot: ["2H_Ranged_Shoot", "1H_Ranged_Shoot"],
+  attack: ["1H_Melee_Attack_Chop", "1H_Melee_Attack_Slice_Diagonal"], slash: ["1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Chop"], heavy: ["2H_Melee_Attack_Chop", "1H_Melee_Attack_Chop"], shoot: ["2H_Ranged_Shoot", "1H_Ranged_Shoot"],
   aim: ["2H_Ranged_Aiming"], cast: ["Spellcast_Shoot"], spawn: ["Spawn_Ground_Skeletons"], throw: ["Throw"],
 };
 
+// a bow built in code: a bent stave with a string; "string" and "arrow" are moved when the bow is drawn
+export function makeBow(w) {
+  const g = new THREE.Group(), s = w.size || 1;
+  const wood = new THREE.MeshLambertMaterial({ color: w.color || 0x8b5a2b, emissive: w.glow || 0x000000, flatShading: true });
+  const arc = new THREE.Mesh(new THREE.TorusGeometry(0.6 * s, 0.03, 5, 20, 2.2), wood); arc.rotation.z = -1.1;
+  const endX = 0.6 * s * Math.cos(1.1), endY = 0.6 * s * Math.sin(1.1);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.18, 0.07), new THREE.MeshLambertMaterial({ color: 0x3a2412 })); grip.position.x = 0.6 * s;
+  const string = new THREE.Group(); string.position.x = endX;
+  const str = new THREE.Mesh(new THREE.BoxGeometry(0.008, endY * 2, 0.008), new THREE.MeshBasicMaterial({ color: 0xeeeeee })); string.add(str);
+  const arrow = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.025, 0.025), new THREE.MeshBasicMaterial({ color: w.glow ? 0x9fe9ff : 0x5a3a1a })); arrow.position.x = 0.375; string.add(arrow);
+  const inner = new THREE.Group(); inner.add(arc, grip, string); inner.rotation.y = Math.PI / 2; // the bow bends away from you
+  g.add(inner); g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.userData.bow = { string, endX }; return g;
+}
 // a player's weapon as a model: tint and glow show what it is made of
 export function makeWeapon(w) {
+  if (w.model === "longbow") return makeBow(w);
   const src = weapons[w.model]; if (!src) return null;
   const g = src.clone();
   g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); if (w.tint) o.material.color.multiply(new THREE.Color(w.tint)); if (w.glow) o.material.emissive = new THREE.Color(w.glow); } });
