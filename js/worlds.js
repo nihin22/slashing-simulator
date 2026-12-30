@@ -11,7 +11,7 @@ export const WORLDS = [
     bosses: { colossus: { name: "Stenkolossen" }, witch: { name: "Skyggeheksen" }, firetroll: { name: "Ildtrolden" }, warden: { name: "Havets Vogter" } },
   },
   {
-    id: "desert", name: "Ørkenøen", desc: "Sand, kaktusser, skorpioner og mumier.", mult: 1.7,
+    id: "desert", name: "Ørkenøen", desc: "Sand, kaktusser, skorpioner og mumier.", mult: 2.4,
     ground: { sand: [0.9, 0.78, 0.52], grass: [0.84, 0.66, 0.42], rock: [0.62, 0.42, 0.3] }, water: 0x2fa7a0,
     sky: { day: 0xf2d6a2, dusk: 0xf08a50, night: 0x1a1430 }, tree: "cactus", leaf: [0.3, 0.06, 0.45, 0.32],
     day: [["scorpion", 35], ["goblin", 20], ["archer", 15], ["skeleton", 25], ["troll", 5, 3]],
@@ -20,7 +20,7 @@ export const WORLDS = [
     bosses: { colossus: { name: "Sandkolossen", tint: 0xe0c08a }, witch: { name: "Ørkenheksen", tint: 0xe6a35a }, firetroll: { name: "Lavatrolden", tint: 0xff6a2a }, warden: { name: "Ørkenens Vogter", tint: 0xe0b060 } },
   },
   {
-    id: "frost", name: "Frostøen", desc: "Sne, is, yetier og isulve.", mult: 2.6,
+    id: "frost", name: "Frostøen", desc: "Sne, is, yetier og isulve.", mult: 4.5,
     ground: { sand: [0.82, 0.86, 0.9], grass: [0.9, 0.93, 0.96], rock: [0.55, 0.6, 0.68] }, water: 0x3d6f9a,
     sky: { day: 0xdfeaf4, dusk: 0xc8a0d8, night: 0x0a1222 }, tree: "snow", leaf: [0.4, 0.06, 0.35, 0.32],
     day: [["wolf", 30], ["slime", 25], ["archer", 15], ["skeleton", 20], ["troll", 10, 2]],

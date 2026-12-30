@@ -63,7 +63,7 @@ export function stats(n, weapon, armor) {
     regen: 0.5 + 0.6 * k("regen"),
     jump: 7.2 * Math.sqrt(1 + 0.15 * k("jump")),
     coinMult: 1 + 0.15 * k("coins"),
-    crit: Math.min(0.9, 0.05 + 0.08 * k("crit")),
+    crit: Math.min(0.9, 0.05 + 0.08 * k("crit") + (weapon.crit || 0)),
     armor: (1 - armor.block) / (1 + 0.12 * k("armor")),
     lifesteal: 0.03 * k("lifesteal"),
     magnet: 3.5 + 3 * k("magnet"),
@@ -78,26 +78,45 @@ export function stats(n, weapon, armor) {
   };
 }
 
-// weapons and armour sold by the smiths in the villages
+// melee weapons come in four kinds, each for its own way of fighting
+export const MELEE_TYPES = {
+  sword: { name: "Sværd", desc: "Alsidigt: god fart, god skade, skrå hug. Specialangreb: fremstød." },
+  axe: { name: "Økse", desc: "Hårde, langsommere hug nedad. Overhåndsslaget rammer bredt. Specialangreb: snurretur." },
+  hammer: { name: "Hammer", desc: "Meget langsom, men slår monstre langt væk og knuser skjolde. Overhåndsslaget laver en chokbølge. Specialangreb: jordskælv." },
+  dagger: { name: "Dolk", desc: "Lynhurtige stik med mange kritiske slag, men kort rækkevidde. Specialangreb: fremstød." },
+};
 export const WEAPONS = [
-  { id: "wood", name: "Træsværd", dmg: 10, time: 0.55, range: 2.6, price: 0, color: 0x9b6b3d, len: 1.0, model: "sword_1handed", tint: 0xb08050, desc: "Det du startede med." },
-  { id: "iron", name: "Jernsværd", dmg: 19, time: 0.52, range: 2.8, price: 120, color: 0xb8bcc4, len: 1.15, model: "sword_1handed", desc: "Solidt og stabilt." },
-  { id: "axe", name: "Stridsøkse", dmg: 38, time: 0.85, range: 3.0, price: 350, color: 0x8a8f99, len: 1.2, axe: true, model: "axe_2handed", desc: "Langsom, men slår hårdt." },
-  { id: "steel", name: "Stålklinge", dmg: 33, time: 0.42, range: 3.0, price: 800, color: 0xdfe6ee, len: 1.3, model: "sword_2handed", desc: "Hurtig og skarp." },
-  { id: "crystal", name: "Krystalsværd", dmg: 60, time: 0.48, range: 3.3, price: 2000, color: 0x8fe3ff, len: 1.45, glow: 0x1a5a77, model: "sword_2handed_color", tint: 0x9fe9ff, desc: "Lyser blåt i mørket." },
-  { id: "dragon", name: "Dragedræber", dmg: 110, time: 0.55, range: 3.6, price: 5500, color: 0xff7a2e, len: 1.65, glow: 0x6a1a00, model: "sword_2handed_color", tint: 0xff8a50, desc: "Lavet af en drages tand." },
+  { id: "wood", type: "sword", name: "Træsværd", dmg: 10, time: 0.55, range: 2.6, price: 0, color: 0x9b6b3d, len: 1.0, model: "sword_1handed", tint: 0xb08050, desc: "Det du startede med." },
+  { id: "iron", type: "sword", name: "Jernsværd", dmg: 19, time: 0.52, range: 2.8, price: 120, color: 0xb8bcc4, len: 1.15, model: "sword_1handed", desc: "Solidt og stabilt." },
+  { id: "steel", type: "sword", name: "Stålklinge", dmg: 33, time: 0.42, range: 3.0, price: 800, color: 0xdfe6ee, len: 1.3, model: "sword_2handed", desc: "Hurtig og skarp." },
+  { id: "crystal", type: "sword", name: "Krystalsværd", dmg: 60, time: 0.48, range: 3.3, price: 2000, color: 0x8fe3ff, len: 1.45, glow: 0x1a5a77, model: "sword_2handed_color", tint: 0x9fe9ff, desc: "Lyser blåt i mørket." },
+  { id: "dragon", type: "sword", name: "Dragedræber", dmg: 110, time: 0.55, range: 3.6, price: 5500, color: 0xff7a2e, len: 1.65, glow: 0x6a1a00, model: "sword_2handed_color", tint: 0xff8a50, desc: "Lavet af en drages tand." },
+  { id: "handaxe", type: "axe", name: "Håndøkse", dmg: 17, time: 0.68, range: 2.6, price: 90, color: 0x8a8f99, len: 1.0, model: "axe_1handed", desc: "Let økse til én hånd." },
+  { id: "axe", type: "axe", name: "Stridsøkse", dmg: 40, time: 0.85, range: 3.0, price: 350, color: 0x8a8f99, len: 1.2, model: "axe_2handed", desc: "Tung, dobbeltbladet økse." },
+  { id: "dwarfaxe", type: "axe", name: "Dværgeøkse", dmg: 95, time: 0.82, range: 3.1, price: 2400, color: 0xffd24a, len: 1.3, glow: 0x3a2800, model: "axe_2handed", tint: 0xffd890, desc: "Smedet i bjergets hjerte." },
+  { id: "warhammer", type: "hammer", name: "Krigshammer", dmg: 30, time: 1.0, range: 2.9, price: 250, color: 0x7d838c, len: 1.15, model: "hammer", desc: "Et stort stykke jern på en stang." },
+  { id: "thunder", type: "hammer", name: "Tordenhammer", dmg: 80, time: 1.0, range: 3.1, price: 1700, color: 0x9fc8ff, len: 1.25, glow: 0x1a3a77, model: "hammer", desc: "Det knitrer, når den rammer." },
+  { id: "mountain", type: "hammer", name: "Bjergknuser", dmg: 170, time: 1.05, range: 3.3, price: 5200, color: 0x6a5a4a, len: 1.4, glow: 0x3a1800, model: "hammer", desc: "Kan flytte bjerge." },
+  { id: "dagger", type: "dagger", name: "Dolk", dmg: 7, time: 0.3, range: 2.2, crit: 0.15, price: 60, color: 0xb8bcc4, len: 0.6, model: "dagger", desc: "Lille og hurtig." },
+  { id: "assassin", type: "dagger", name: "Snigmorderdolk", dmg: 19, time: 0.28, range: 2.3, crit: 0.25, price: 650, color: 0x9a9fa8, len: 0.65, model: "dagger", tint: 0x8a8a9a, desc: "Rammer altid de svage punkter." },
+  { id: "shadow", type: "dagger", name: "Skyggedolk", dmg: 44, time: 0.26, range: 2.4, crit: 0.3, price: 2600, color: 0x6a4a9a, len: 0.7, glow: 0x2a1050, model: "dagger", tint: 0xb090ff, desc: "Lavet af størknet skygge." },
 ];
-// crossbows: a second weapon slot (key 2) for shooting from a distance
-export const BOWS = [
-  { id: "hunt", name: "Jagtarmbrøst", dmg: 14, time: 0.8, speed: 48, price: 200, model: "crossbow_1handed", desc: "Let og hurtig at lade." },
-  { id: "heavy", name: "Tung armbrøst", dmg: 36, time: 0.95, speed: 55, price: 900, model: "crossbow_2handed", desc: "Langsom, men pilene slår hårdt." },
-  { id: "crystalbow", name: "Krystalarmbrøst", dmg: 72, time: 0.75, speed: 62, price: 2600, model: "crossbow_2handed", tint: 0x9fe9ff, glow: 0x1a5a77, desc: "Skyder lysende pile." },
-];
-// bows: hold the button to draw; the longer you draw, the harder and further the arrow flies. Arrows never run out.
-export const LONGBOWS = [
-  { id: "short", name: "Kortbue", dmg: 22, speed: 60, draw: 0.7, price: 150, model: "longbow", color: 0x8b5a2b, desc: "Hurtig at spænde." },
-  { id: "long", name: "Langbue", dmg: 48, speed: 70, draw: 0.95, price: 700, model: "longbow", color: 0x6b4423, size: 1.2, desc: "Rækker langt og slår hårdt." },
-  { id: "elven", name: "Alferbue", dmg: 95, speed: 80, draw: 0.85, price: 2200, model: "longbow", color: 0xd8f4ff, glow: 0x2a6a88, size: 1.15, desc: "Pilene lyser og flyver næsten lige." },
+// ranged weapons: one at a time. Bows are drawn by holding the button, crossbows keep shooting, wands throw magic that bursts. Endless ammunition.
+export const RANGED_TYPES = {
+  bow: { name: "Bue", desc: "Hold knappen nede for at spænde. Fuldt spændt rammer den hårdt og langt." },
+  crossbow: { name: "Armbrøst", desc: "Skyder så længe du holder knappen nede. Jævn og sikker." },
+  wand: { name: "Tryllestav", desc: "Magiske kugler, der søger mod monstre og eksploderer, så de rammer flere." },
+};
+export const RANGED = [
+  { id: "short", type: "bow", name: "Kortbue", dmg: 22, speed: 60, draw: 0.7, price: 150, model: "longbow", color: 0x8b5a2b, desc: "Hurtig at spænde." },
+  { id: "long", type: "bow", name: "Langbue", dmg: 48, speed: 70, draw: 0.95, price: 700, model: "longbow", color: 0x6b4423, size: 1.2, desc: "Rækker langt og slår hårdt." },
+  { id: "elven", type: "bow", name: "Alferbue", dmg: 95, speed: 80, draw: 0.85, price: 2200, model: "longbow", color: 0xd8f4ff, glow: 0x2a6a88, size: 1.15, desc: "Pilene lyser og flyver næsten lige." },
+  { id: "hunt", type: "crossbow", name: "Jagtarmbrøst", dmg: 14, time: 0.8, speed: 48, price: 200, model: "crossbow_1handed", desc: "Let og hurtig at lade." },
+  { id: "heavy", type: "crossbow", name: "Tung armbrøst", dmg: 36, time: 0.95, speed: 55, price: 900, model: "crossbow_2handed", desc: "Langsom, men pilene slår hårdt." },
+  { id: "crystalbow", type: "crossbow", name: "Krystalarmbrøst", dmg: 72, time: 0.75, speed: 62, price: 2600, model: "crossbow_2handed", tint: 0x9fe9ff, glow: 0x1a5a77, desc: "Skyder lysende pile." },
+  { id: "spark", type: "wand", name: "Gnistestav", dmg: 15, time: 0.5, speed: 26, aoe: 1.6, price: 180, model: "wand", color: 0x9fe9ff, desc: "Små knitrende kugler." },
+  { id: "fire", type: "wand", name: "Ildstav", dmg: 34, time: 0.65, speed: 24, aoe: 2.3, burn: 6, price: 950, model: "staff", color: 0xff8a3a, tint: 0xffb080, desc: "Ildkugler, der sætter monstrene i brand." },
+  { id: "storm", type: "wand", name: "Stormstav", dmg: 70, time: 0.6, speed: 30, aoe: 2.6, chain: 2, price: 2700, model: "staff", color: 0xbfefff, tint: 0xa0e8ff, glow: 0x1a4a77, desc: "Lyn, der springer videre til de nærmeste monstre." },
 ];
 export const ARMORS = [
   { id: "none", name: "Ingen rustning", block: 0, hp: 0, price: 0, desc: "Bare dit tøj." },

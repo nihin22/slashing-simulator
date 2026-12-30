@@ -1,10 +1,6 @@
 # Credits
 
-Everything not listed here (the island, simple monsters, bosses, sound effects, code) is made for this game.
-
-## 3D characters (CC0)
-
-- **KayKit Character Pack: Skeletons** and **KayKit Character Pack: Adventurers** by Kay Lousberg, www.kaylousberg.com, CC0 1.0. Used for the skeleton enemies (with their blade, axe, shield, crossbow and staff), the knight that other players see, and the player weapons (swords and axes from the Adventurers pack, tinted per material). The `.glb` files in `assets/models/` are cut down to the animations the game uses. Original licence texts: `assets/models/weapons/LICENSE.txt` and `assets/models/weapons/LICENSE_adventurers.txt`.
+Everything except the music is made for this game in code: the island, sky, grass, characters, monsters, bosses, weapons, animations and sound effects.
 
 ## Music (CC0, from OpenGameArt.org)
 

@@ -190,7 +190,7 @@ export function spawnBoss(G, kind, level, x, z) {
   // tougher with more players, so friends still have to work for it
   const bl = (G.theme && G.theme.bosses[kind]) || {}, def = { ...BOSSES[kind], name: bl.name || BOSSES[kind].name }, mesh = BOSS_MESH[kind](), players = G.targets().length;
   if (bl.tint && mesh.userData.mat) mesh.userData.mat.color.multiply(new THREE.Color(bl.tint)).lerp(new THREE.Color(bl.tint), 0.35);
-  const wm = G.theme ? G.theme.mult : 1, mult = (1 + 0.7 * (level - 1)) * G.diff.hp * wm * (1 + 0.5 * (players - 1));
+  const wm = G.theme ? G.theme.mult : 1, grow = 1 + 0.012 * Math.min(120, G.topPowerups ? G.topPowerups() : 0), mult = (1 + 0.7 * (level - 1)) * G.diff.hp * wm * grow * (1 + 0.5 * (players - 1));
   mesh.userData.flashMats = ownMaterial(mesh);
   const m = { id: nextMobId++, type: kind, def, mesh, h: def.h, r: def.r, boss: true, level, x, z, y: G.world.height(x, z), hp: def.hp * mult, maxHp: def.hp * mult, dmg: def.dmg * (1 + 0.25 * (level - 1)) * G.diff.dmg * (0.6 + 0.4 * wm), speed: def.speed,
     atkT: 2.5, state: "chase", st: 0, t: 0, kx: 0, kz: 0, burnT: 0, burnDps: 0, flash: 0, yaw: 0, aggro: true, coins: def.coins * level * wm, summonT: 8, sub: 0, act: 0, actName: "" };
@@ -202,7 +202,8 @@ export function spawnBoss(G, kind, level, x, z) {
 function startAct(m, name) { m.act++; m.actName = name; playAct(m, name); }
 function playAct(m, name) {
   const a = m.mesh.userData.anim;
-  if (a) a.once(name === "attack" && m.def.heavy ? "heavy" : name, { speed: name === "spawn" ? 1.2 : 1.25 });
+  // the swing is timed so the blow lands when the wind-up ends
+  if (a) a.once(name === "attack" && m.def.heavy ? "heavy" : name, name === "attack" ? { impactIn: m.def.wind || 0.5 } : {});
 }
 
 // ---------------------------------------------------------------- hazards: shockwave rings, impact markers, orbs and arrows, fire pools

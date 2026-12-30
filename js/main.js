@@ -2,11 +2,12 @@
 // Play alone or with friends (peer-to-peer with PeerJS: the host's browser runs the monsters, the others send what they do).
 import * as THREE from "three";
 import { createWorld, ISLAND_R, SIZE, TOMB_TYPES } from "./world.js";
-import { POWERUPS, RARITY, RARITIES, byId, rollPowerup, stats, WEAPONS, BOWS, LONGBOWS, ARMORS, POTION, CHESTS, chestDef, oddsText, DIFFICULTY } from "./powerups.js";
+import { POWERUPS, RARITY, RARITIES, byId, rollPowerup, stats, WEAPONS, MELEE_TYPES, RANGED, RANGED_TYPES, ARMORS, POTION, CHESTS, chestDef, oddsText, DIFFICULTY } from "./powerups.js";
 import { MOBS, BOSSES, spawnMob, spawnBoss, updateMobs, updateHazards, clearHazards, makeHazard, mobSnapshot, applyMobSnapshot, updatePuppets, splitSlime, dieAnim } from "./mobs.js";
 import { initAudio, sfx, setListener, setMusic, toggleMusic, volume, setVolume } from "./audio.js";
 import { modelsReady, makeCharacter, makeWeapon, holdWeapon } from "./models.js";
 import { WORLDS, unlockedWorlds, unlockWorld } from "./worlds.js";
+import { createEnvironment } from "./env.js";
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -25,6 +26,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: QUALITY === "high"
 const maxPR = QUALITY === "low" ? 0.75 : QUALITY === "high" ? Math.min(devicePixelRatio, 2) : 1;
 let pixelRatio = maxPR;
 renderer.setPixelRatio(pixelRatio);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = QUALITY !== "low"; renderer.shadowMap.type = QUALITY === "high" ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 700); camera.rotation.order = "YXZ"; scene.add(camera);
@@ -51,7 +53,7 @@ const P = {
   pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: Math.PI, pitch: 0, name: "",
   hp: 100, stamina: 100, staminaT: 0, coins: 0, n: {}, weapon: WEAPONS[0], armor: ARMORS[0], owned: { wood: true }, ownedArmor: { none: true }, onGround: true, airLeft: 0,
   attackCd: 0, swingT: -1, swingHit: false, swings: 0, hitCount: 0, iframe: 0, dead: false, potions: 0,
-  bow: null, ownedBows: {}, longbow: null, ownedLong: {}, charging: false, chargeT: 0, swingType: "slash", pet: null, ownedPets: {}, slot: "melee", specialCd: 0, dash: 0, spin: 0, spinTick: 0, roll: 0, rollDir: new THREE.Vector3(), dashHit: new Set(), lastTap: {},
+  ranged: null, ownedRanged: {}, charging: false, chargeT: 0, swingType: "slash", pet: null, ownedPets: {}, slot: "melee", specialCd: 0, dash: 0, spin: 0, spinTick: 0, roll: 0, rollDir: new THREE.Vector3(), dashHit: new Set(), lastTap: {},
 };
 let S = stats(P.n, P.weapon, P.armor);
 // relics: lasting bonuses between runs, bought with relic dust (kept in this browser only)
@@ -72,7 +74,9 @@ const G = {
   scene, camera, world: null, player: P, mobs: [], hazards: [], time: 0, day: 1, tod: 25, night: false, paused: true, started: false,
   worldIdx: 0, theme: WORLDS[0], mode: "solo", myId: "host", hearts: { got: [], placed: [], lit: false }, diffKey: "normal", diff: DIFFICULTY.normal, remotes: {}, stats: { kills: 0, bosses: 0, chests: 0, coins: 0 },
   get isHost() { return G.mode !== "client"; },
-  mobLevel() { const d = G.day - 1 + (G.night ? 0.6 : 0), w = G.theme.mult; return { hp: (1 + 0.45 * d) * G.diff.hp * w, dmg: (1 + 0.2 * d) * G.diff.dmg * (0.6 + 0.4 * w), coins: (1 + 0.25 * d) * G.diff.coins * w }; },
+  // monsters grow with the day, the world and (a little) with the strongest player's power-ups, so upgrades still matter but you do not one-shot everything
+  mobLevel() { const d = G.day - 1 + (G.night ? 0.6 : 0), w = G.theme.mult, pc = Math.min(120, G.topPowerups()), grow = 1 + 0.012 * pc; return { hp: (1 + 0.45 * d) * G.diff.hp * w * grow, dmg: (1 + 0.2 * d) * G.diff.dmg * (0.6 + 0.4 * w) * (1 + 0.006 * pc), coins: (1 + 0.25 * d) * G.diff.coins * w }; },
+  topPowerups() { let top = Object.values(P.n).reduce((a, b) => a + b, 0); for (const r of Object.values(G.remotes)) top = Math.max(top, r.pc || 0); return top; },
   targets() { const list = [{ id: G.myId, pos: P.pos, yaw: P.yaw, alive: !P.dead && G.started }]; for (const [id, r] of Object.entries(G.remotes)) list.push({ id, pos: r.pos, yaw: r.yaw, alive: !r.dead }); return list; },
   posOf(id) { return id === G.myId ? P.pos : G.remotes[id]?.pos; },
 };
@@ -96,17 +100,23 @@ const hand = new THREE.Group(); camera.add(hand); hand.scale.setScalar(0.5);
 const handPivot = new THREE.Group(); hand.add(handPivot);
 function buildWeapon() {
   handPivot.clear();
-  if (P.slot === "longbow" && P.longbow) { const m = makeWeapon(P.longbow); m.position.set(-0.55, 0.45, 0.1); m.rotation.set(0, 0, 0.12); handPivot.add(m); return; }
-  if (P.slot === "bow" && P.bow) {
-    const m = makeWeapon(P.bow);
-    if (m) { m.rotation.set(0, Math.PI, 0); const box = new THREE.Box3().setFromObject(m), len = box.max.z - box.min.z; m.scale.multiplyScalar(1.6 / len); m.position.set(-0.3, 0.3, 0.2); handPivot.add(m); }
-    else { const b = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.5), new THREE.MeshLambertMaterial({ color: 0x6b4a2f })); handPivot.add(b); }
+  const R = P.ranged;
+  if (P.slot === "ranged" && R) {
+    const m = makeWeapon(R);
+    if (R.type === "bow") { m.position.set(-0.55, 0.45, 0.1); m.rotation.set(0, 0, 0.12); handPivot.add(m); return; }
+    if (R.type === "crossbow" && m) { m.rotation.set(0, Math.PI, 0); const box = new THREE.Box3().setFromObject(m), len = box.max.z - box.min.z; m.scale.multiplyScalar(1.6 / len); m.position.set(-0.3, 0.3, 0.2); handPivot.add(m); return; }
+    if (R.type === "wand" && m) { const box = new THREE.Box3().setFromObject(m), len = box.max.y - box.min.y; m.scale.multiplyScalar((R.model === "staff" ? 1.9 : 1.0) / len); m.rotation.set(-0.9, 0, 0); m.position.set(-0.2, 0.1, 0); handPivot.add(m); const tip = new THREE.Object3D(); tip.position.set(0, len * 0.95, 0); m.add(tip); handPivot.userData.tip = tip; return; }
     return;
   }
   const w = P.weapon;
-  // the real model when it has loaded; it is scaled so the swing reach looks the same for every weapon
+  // the real model, scaled so the swing reach looks the same for every weapon; axe and hammer heads turned so the edge leads the blow
   const model = makeWeapon(w);
-  if (model) { const box = new THREE.Box3().setFromObject(model), len = box.max.y - box.min.y; model.scale.multiplyScalar((w.len + 0.35) / len); model.position.y = -0.1; handPivot.add(model); return; }
+  if (model) {
+    const box = new THREE.Box3().setFromObject(model), len = box.max.y - box.min.y; model.scale.multiplyScalar((w.len + 0.35) / len); model.position.y = -0.1;
+    if (w.type === "axe") model.rotation.y = -1.0; // the edge leads the chop, turned just enough that you still see the axe head
+    else if (w.type === "hammer") model.rotation.y = -Math.PI / 2;
+    handPivot.add(model); return;
+  }
   const mat = new THREE.MeshLambertMaterial({ color: w.color, emissive: w.glow || 0x000000, flatShading: true }), grip = new THREE.MeshLambertMaterial({ color: 0x4a2e1a });
   const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, w.axe ? 0.9 : 0.24, 0.06), grip); handle.position.y = w.axe ? 0.3 : 0; handPivot.add(handle);
   if (w.axe) { const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.05), mat); head.position.set(0.16, 0.7, 0); handPivot.add(head); }
@@ -122,22 +132,26 @@ function animateHand(moving) {
   const bob = moving && P.onGround ? Math.sin(G.time * 11) * 0.025 : 0;
   hand.position.set(0.42, -0.38 + bob, -0.7); hand.visible = !P.dead;
   const HEAVY = heavyTime();
-  if (P.slot === "longbow") {
-    const b = handPivot.children[0]?.userData.bow, draw = P.charging ? Math.min(1, P.chargeT / P.longbow.draw) : 0;
+  const RT = P.slot === "ranged" && P.ranged ? P.ranged.type : null;
+  if (RT === "bow") {
+    const b = handPivot.children[0]?.userData.bow, draw = P.charging ? Math.min(1, P.chargeT / P.ranged.draw) : 0;
     if (b) b.string.position.x = b.endX - draw * 0.4;
     handPivot.rotation.set(0, 0, 0); handPivot.position.set(0, 0, draw * 0.1); return;
   }
+  if (RT === "wand") { const k = P.attackCd > 0 ? Math.max(0, P.attackCd / rangedTime()) : 0; handPivot.rotation.set(-k * 0.6, 0, 0); handPivot.position.set(0, 0, k * 0.1); return; }
   if (P.charging && P.slot === "melee") {
     // raising the weapon for an overhead blow
-    const e = Math.min(1, P.chargeT / HEAVY), full = e >= 1 ? Math.sin(G.time * 30) * 0.02 : 0;
+    const e = Math.min(1, P.chargeT / HEAVY), full = e >= 1 ? Math.sin(G.time * 30) * 0.02 : 0; // raised over the head
     handPivot.rotation.set(-0.7 + e * 1.3 + full, 0, 0.35 - e * 0.25); handPivot.position.set(-e * 0.2, e * 0.3, e * 0.1); return;
   }
-  if (P.slot === "bow") { handPivot.rotation.set(0, 0, 0); handPivot.position.set(0, P.attackCd > 0 ? -0.08 * Math.max(0, P.attackCd / S.attackTime) : 0, 0); return; }
+  if (RT === "crossbow") { handPivot.rotation.set(0, 0, 0); handPivot.position.set(0, P.attackCd > 0 ? -0.08 * Math.max(0, P.attackCd / S.attackTime) : 0, 0); return; }
   if (P.spin > 0) { handPivot.rotation.set(-1.5, G.time * 18, 0.4); handPivot.position.set(-0.3, 0, -0.2); return; }
   if (P.dash > 0) { handPivot.rotation.set(-1.6, 0, 0.2); handPivot.position.set(-0.3, 0.1, -0.5); return; }
   if (P.swingT >= 0) {
     const t = P.swingT, k = t < 0.45 ? t / 0.45 : 1 - (t - 0.45) / 0.55, e = 1 - (1 - k) * (1 - k);
     if (P.swingType === "heavy") { handPivot.rotation.set(0.6 - e * 2.9, 0, 0.1); handPivot.position.set(-0.2 + e * 0.05, 0.3 - e * 0.6, 0.1 - e * 0.4); }        // overhead: from high above down in front
+    else if (P.swingType === "smash") { handPivot.rotation.set(0.3 - e * 2.6, 0, 0.15); handPivot.position.set(-e * 0.15, 0.25 - e * 0.55, -e * 0.3); }              // hammer: a big blow from above
+    else if (P.swingType === "stab") { handPivot.rotation.set(-1.45, 0, 0.1); handPivot.position.set(-0.15, -0.05, -e * 0.7); }                                  // dagger: a quick stab forward
     else if (P.swingType === "chop") { handPivot.rotation.set(-0.2 - e * 2.0, e * 0.2, 0.3 - e * 0.2); handPivot.position.set(-e * 0.2, 0.15 - e * 0.4, -e * 0.25); } // axe: a downward chop
     else { handPivot.rotation.set(-0.7 - e * 1.1, e * 0.5, 0.35 + e * 1.0); handPivot.position.set(-e * 0.5, e * 0.1, -e * 0.25); }                                // sword: a diagonal slash
   } else { handPivot.rotation.set(-0.7, 0, 0.35); handPivot.position.set(0, 0, 0); }
@@ -275,9 +289,13 @@ function hitMob(id, dmg, opts = {}) {
 const fwd = new THREE.Vector3();
 function attack() {
   if (P.attackCd > 0 || P.dead || !G.started || anyModal() || P.spin > 0 || P.dash > 0) return;
-  if (P.slot === "bow" && P.bow) { P.attackCd = bowTime(); P.swings++; shootArrow(0, P.bow, 1); sfx.shoot(); return; }
+  if (P.slot === "ranged" && P.ranged) {
+    if (P.ranged.type === "crossbow") { P.attackCd = rangedTime(); P.swings++; shootArrow(0, P.ranged, 1); sfx.shoot(); }
+    else if (P.ranged.type === "wand") { P.attackCd = rangedTime(); P.swings++; castBolt(0); sfx.orb([P.pos.x, P.pos.z]); }
+    return;
+  }
   if (P.slot !== "melee") return;
-  P.attackCd = S.attackTime; P.swingT = 0; P.swingHit = false; P.swings++; P.swingType = P.weapon.axe ? "chop" : "slash"; sfx.swing();
+  P.attackCd = S.attackTime; P.swingT = 0; P.swingHit = false; P.swings++; P.swingType = { sword: "slash", axe: "chop", hammer: "smash", dagger: "stab" }[P.weapon.type] || "slash"; sfx.swing();
 }
 const heavyTime = () => Math.max(0.45, S.attackTime * 1.1);
 function heavyAttack() {
@@ -285,25 +303,58 @@ function heavyAttack() {
   P.attackCd = S.attackTime * 1.5; P.swingT = 0; P.swingHit = false; P.swings++; P.swingType = "heavy"; sfx.special();
 }
 function shootLongbow(power) {
-  if (!P.longbow || P.attackCd > 0) return;
-  P.attackCd = 0.25; P.swings++; shootArrow(0, P.longbow, power); sfx.shoot();
+  if (!P.ranged || P.ranged.type !== "bow" || P.attackCd > 0) return;
+  P.attackCd = 0.25; P.swings++; shootArrow(0, P.ranged, power); sfx.shoot();
 }
 function releaseCharge() {
   if (!P.charging) return; P.charging = false;
   if (P.slot === "melee") { if (P.chargeT >= heavyTime()) heavyAttack(); else if (P.attackCd > 0) P.queued = true; else attack(); } // a quick click during a swing comes right after it
-  else if (P.slot === "longbow" && P.chargeT > 0.12) shootLongbow(Math.min(1, P.chargeT / P.longbow.draw));
+  else if (P.slot === "ranged" && P.ranged && P.ranged.type === "bow" && P.chargeT > 0.12) shootLongbow(Math.min(1, P.chargeT / P.ranged.draw));
   P.chargeT = 0;
 }
 // ---------------------------------------------------------------- crossbow arrows (your own; they hit monsters and stick in trees)
-const bowTime = () => P.bow.time / (1 + 0.1 * (P.n.atkspd || 0));
-const myArrows = [], arrowG = new THREE.BoxGeometry(0.05, 0.05, 0.9), arrowM = new THREE.MeshBasicMaterial({ color: 0x5a3a1a }), arrowGlowM = new THREE.MeshBasicMaterial({ color: 0x9fe9ff });
+const rangedTime = () => (P.ranged.time || 0.3) / (1 + 0.1 * (P.n.atkspd || 0));
+const powerMult = () => 1 + 0.1 * (P.n.dmg || 0) + 0.25 * (P.n.giant || 0);
+// ---------------------------------------------------------------- magic from a wand or staff: bolts that seek monsters and burst
+const myBolts = [], boltG = new THREE.SphereGeometry(0.18, 8, 6);
+function castBolt(spread) {
+  const R = P.ranged, dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch + (Math.random() - 0.5) * spread, P.yaw + (Math.random() - 0.5) * spread * 2, 0, "YXZ"));
+  const mesh = new THREE.Mesh(boltG, new THREE.MeshBasicMaterial({ color: R.color })); scene.add(mesh);
+  const pos = new THREE.Vector3(P.pos.x, P.pos.y + 1.5, P.pos.z).addScaledVector(dir, 0.8);
+  myBolts.push({ pos, vel: dir.multiplyScalar(R.speed), mesh, life: 2.5, def: R, dmg: R.dmg * powerMult() });
+}
+function burstBolt(b, direct) {
+  const R = b.def; G.burst(b.pos.x, b.pos.y, b.pos.z, R.color, 14, 5); sfx.zap([b.pos.x, b.pos.z]);
+  const hit = [];
+  for (const m of G.mobs) { if (m.dying || m.dead) continue; const d = Math.hypot(m.x - b.pos.x, m.z - b.pos.z); if (d < R.aoe + m.r && Math.abs(m.y + m.h / 2 - b.pos.y) < m.h + 1.5) hit.push(m); }
+  for (const m of hit) { const crit = Math.random() < S.crit; hitMob(m.id, b.dmg * (m === direct ? 1 : 0.6) * (crit ? 2 : 1), { crit, fire: R.burn ? R.burn * powerMult() : 0, color: "#bfefff" }); }
+  if (R.chain && direct) G.mobs.filter((m) => !m.dying && m !== direct && Math.hypot(m.x - direct.x, m.z - direct.z) < 10).slice(0, R.chain).forEach((m) => { lightning(m); hitMob(m.id, b.dmg * 0.7, { color: "#9fe0ff" }); });
+}
+function updateBolts(dt) {
+  for (let i = myBolts.length - 1; i >= 0; i--) {
+    const b = myBolts[i]; b.life -= dt;
+    // gently turn towards the closest monster ahead
+    let best = null, bd = 22; for (const m of G.mobs) { if (m.dying || m.dead) continue; const dx = m.x - b.pos.x, dz = m.z - b.pos.z, d = Math.hypot(dx, dz); if (d < bd && (dx * b.vel.x + dz * b.vel.z) / (d * Math.hypot(b.vel.x, b.vel.z) + 1e-6) > 0.85) { bd = d; best = m; } }
+    if (best) { const sp = b.vel.length(); look3.set(best.x - b.pos.x, best.y + best.h * 0.5 - b.pos.y, best.z - b.pos.z).normalize().multiplyScalar(sp); b.vel.lerp(look3, Math.min(1, dt * 3)); }
+    let done = b.life <= 0, direct = null;
+    const steps = Math.max(1, Math.ceil((b.vel.length() * dt) / 0.3));
+    for (let k = 0; k < steps && !done; k++) {
+      b.pos.addScaledVector(b.vel, dt / steps);
+      if (b.pos.y < world.height(b.pos.x, b.pos.z) || world.solidAt(b.pos.x, b.pos.y, b.pos.z)) done = true;
+      for (const m of G.mobs) if (!m.dying && !m.dead && Math.hypot(m.x - b.pos.x, m.z - b.pos.z) < m.r + 0.4 && b.pos.y > m.y - 0.2 && b.pos.y < m.y + m.h + 0.3) { done = true; direct = m; break; }
+    }
+    b.mesh.position.copy(b.pos); b.mesh.scale.setScalar(1 + Math.sin(G.time * 30) * 0.2);
+    if (done) { if (b.life > 0) burstBolt(b, direct); scene.remove(b.mesh); myBolts.splice(i, 1); }
+  }
+}
 const look3 = new THREE.Vector3();
-function shootArrow(spread, def = P.bow, power = 1) {
+const myArrows = [], arrowG = new THREE.BoxGeometry(0.05, 0.05, 0.9), arrowM = new THREE.MeshBasicMaterial({ color: 0x5a3a1a }), arrowGlowM = new THREE.MeshBasicMaterial({ color: 0x9fe9ff });
+function shootArrow(spread, def = P.ranged, power = 1) {
   const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch + (Math.random() - 0.5) * spread, P.yaw + (Math.random() - 0.5) * spread * 2, 0, "YXZ"));
   const mesh = new THREE.Mesh(arrowG, def.glow ? arrowGlowM : arrowM); scene.add(mesh);
   const pos = new THREE.Vector3(P.pos.x, P.pos.y + 1.55, P.pos.z).addScaledVector(dir, 0.6);
   const bow = def.draw !== undefined, speed = def.speed * (bow ? 0.4 + 0.6 * power : 1);
-  const dmg = def.dmg * (1 + 0.1 * (P.n.dmg || 0) + 0.25 * (P.n.giant || 0)) * (bow ? 0.25 + 0.75 * power * power : 1);
+  const dmg = def.dmg * powerMult() * (bow ? 0.25 + 0.75 * power * power : 1);
   myArrows.push({ pos, vel: dir.multiplyScalar(speed), mesh, life: 3, stuck: false, hit: new Set(), dmg, grav: def.glow ? 3 : 6 });
 }
 function updateArrows(dt) {
@@ -330,13 +381,22 @@ function updateArrows(dt) {
 }
 // ---------------------------------------------------------------- special attacks (right click): sword lunge, axe spin, crossbow volley
 const SPECIAL_CD = 6;
-function specialName() { return P.slot === "bow" || P.slot === "longbow" ? "Pileregn" : P.weapon.axe ? "Snurretur" : "Fremstød"; }
+function specialName() { if (P.slot === "ranged" && P.ranged) return P.ranged.type === "wand" ? "Magisk ring" : "Pileregn"; return { axe: "Snurretur", hammer: "Jordskælv" }[P.weapon.type] || "Fremstød"; }
 function special() {
   if (P.specialCd > 0 || P.dead || anyModal()) return;
-  if ((P.slot === "bow" && P.bow) || (P.slot === "longbow" && P.longbow)) { const d = P.slot === "bow" ? P.bow : P.longbow; for (let k = 0; k < 6; k++) shootArrow(0.12, d, 1); sfx.shoot(); P.specialCd = SPECIAL_CD; return; }
-  sfx.special(); P.specialCd = SPECIAL_CD + (P.weapon.axe ? 1 : 0); P.swings++;
-  if (P.weapon.axe) { P.spin = 1.0; P.spinTick = 0; }
-  else { P.dash = 0.28; P.dashHit.clear(); }
+  if (P.slot === "ranged" && P.ranged) {
+    if (P.ranged.type === "wand") { const y0 = P.yaw; for (let k = 0; k < 10; k++) { P.yaw = y0 + (k / 10) * Math.PI * 2; castBolt(0); } P.yaw = y0; sfx.special(); }
+    else { for (let k = 0; k < 6; k++) shootArrow(0.12, P.ranged, 1); sfx.shoot(); }
+    P.specialCd = SPECIAL_CD; return;
+  }
+  const type = P.weapon.type;
+  sfx.special(); P.specialCd = SPECIAL_CD + (type === "axe" || type === "hammer" ? 1 : 0); P.swings++;
+  if (type === "axe") { P.spin = 1.0; P.spinTick = 0; }
+  else if (type === "hammer") {
+    // jump and land: everything around is thrown away
+    P.vel.y = 7; P.quakeLand = true;
+  }
+  else { P.dash = type === "dagger" ? 0.22 : 0.28; P.dashHit.clear(); }
 }
 function updateSpecial(dt) {
   P.specialCd -= dt;
@@ -435,14 +495,15 @@ function swingHits() {
   P.swingHit = true;
   fwd.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw));
   if (P.swingType === "heavy") {
-    const ix = P.pos.x + fwd.x * 2, iz = P.pos.z + fwd.z * 2; sfx.slam([ix, iz]); G.shake(0.3); G.burst(ix, world.height(ix, iz) + 0.2, iz, 0xc9b48a, 22, 7);
+    const wt = P.weapon.type, splashR = wt === "hammer" ? 4 : wt === "axe" ? 3 : wt === "dagger" ? 1.4 : 2.4;
+    const ix = P.pos.x + fwd.x * 2, iz = P.pos.z + fwd.z * 2; sfx.slam([ix, iz]); G.shake(wt === "hammer" ? 0.55 : 0.3); G.burst(ix, world.height(ix, iz) + 0.2, iz, 0xc9b48a, wt === "hammer" ? 40 : 22, 7);
     for (const m of G.mobs) {
       if (m.dying || m.dead) continue;
       const dx = m.x - P.pos.x, dz = m.z - P.pos.z, d = Math.hypot(dx, dz), dot = d > 0.01 ? (dx * fwd.x + dz * fwd.z) / d : 1;
-      const direct = d < S.range + 0.8 + m.r && dot > 0.55, splash = Math.hypot(m.x - ix, m.z - iz) < 2.4 + m.r;
+      const direct = d < S.range + 0.8 + m.r && dot > 0.55, splash = Math.hypot(m.x - ix, m.z - iz) < splashR + m.r;
       if (!direct && !splash) continue;
-      const crit = Math.random() < S.crit, dmg = S.damage * (direct ? 2.6 : 0.9) * (crit ? 2 : 1), kb = m.boss ? 1 : 7;
-      hitMob(m.id, dmg, { crit, fire: S.fire ? S.fire * (1 + 0.1 * (P.n.dmg || 0)) : 0, kx: (dx / (d || 1)) * kb, kz: (dz / (d || 1)) * kb }); sfx.hit([m.x, m.z], crit);
+      const crit = Math.random() < S.crit, dmg = S.damage * (direct ? 2.6 : 0.9) * (crit ? 2 : 1), kb = m.boss ? 1 : wt === "hammer" ? 14 : 7;
+      hitMob(m.id, dmg, { crit, heavy: true, fire: S.fire ? S.fire * (1 + 0.1 * (P.n.dmg || 0)) : 0, kx: (dx / (d || 1)) * kb, kz: (dz / (d || 1)) * kb }); sfx.hit([m.x, m.z], crit);
       if (S.lifesteal) P.hp = Math.min(S.maxHp, P.hp + dmg * S.lifesteal);
     }
     return;
@@ -460,8 +521,8 @@ function swingHits() {
   if (!hits.length) return;
   P.hitCount++;
   for (const m of hits) {
-    const crit = Math.random() < S.crit, dmg = S.damage * (crit ? 2 : 1), d = Math.hypot(m.x - P.pos.x, m.z - P.pos.z) || 1, kb = m.type === "troll" || m.type === "guardian" || m.boss ? 1.5 : 5;
-    hitMob(m.id, dmg, { crit, fire: S.fire ? S.fire * (1 + 0.1 * (P.n.dmg || 0)) : 0, kx: ((m.x - P.pos.x) / d) * kb, kz: ((m.z - P.pos.z) / d) * kb });
+    const crit = Math.random() < S.crit, dmg = S.damage * (crit ? 2 : 1), d = Math.hypot(m.x - P.pos.x, m.z - P.pos.z) || 1, kb = (m.type === "troll" || m.type === "guardian" || m.boss ? 1.5 : 5) * (P.weapon.type === "hammer" ? 2.2 : P.weapon.type === "dagger" ? 0.4 : 1);
+    hitMob(m.id, dmg, { crit, heavy: P.weapon.type === "hammer", fire: S.fire ? S.fire * (1 + 0.1 * (P.n.dmg || 0)) : 0, kx: ((m.x - P.pos.x) / d) * kb, kz: ((m.z - P.pos.z) / d) * kb });
     sfx.hit([m.x, m.z], crit);
     if (S.lifesteal) P.hp = Math.min(S.maxHp, P.hp + dmg * S.lifesteal);
     G.burst(m.x, m.y + 1, m.z, crit ? 0xffd23a : 0xff5544, crit ? 10 : 5, 4);
@@ -748,6 +809,36 @@ function onDay(ev) {
 }
 const skyDay = new THREE.Color(0x9fd0f0), skyDusk = new THREE.Color(0xf0a070), skyNight = new THREE.Color(0x0e1630), skyC = new THREE.Color();
 const bloodSky = new THREE.Color(0x5a0a0a);
+// sky colours, sun and moon for a time of day; the painted sky, fog and lights all follow
+const skyTop = new THREE.Color(), skyHor = new THREE.Color(), sunDir = new THREE.Vector3(), moonDir = new THREE.Vector3(), sunCol = new THREE.Color(), cA = new THREE.Color(), cB = new THREE.Color();
+let env = null;
+function applySky(tod, dt) {
+  let night, el;
+  const dayTop = cA.copy(skyDay).multiply(new THREE.Color(0.55, 0.72, 1.0)), nightTop = skyNight;
+  if (tod < DAY_LEN) {
+    const p = tod / DAY_LEN; el = Math.sin(p * Math.PI);
+    sunDir.set(Math.cos(p * Math.PI), Math.max(0.02, el), 0.35).normalize();
+    const dusk = p > 0.82 ? (p - 0.82) / 0.18 : p < 0.1 ? 1 - p / 0.1 : 0;
+    skyHor.copy(skyDay).lerp(new THREE.Color(1, 1, 1), 0.25).lerp(skyDusk, dusk * 0.85); skyTop.copy(dayTop).lerp(cB.setRGB(0.25, 0.3, 0.55), dusk * 0.5);
+    sunCol.setRGB(1, 0.93, 0.78).lerp(cB.setRGB(1, 0.55, 0.3), dusk); night = 0;
+  } else {
+    const p = (tod - DAY_LEN) / NIGHT_LEN, k = Math.min(1, p * 5, (1 - p) * 5); el = 0;
+    sunDir.set(-1, -0.2, 0.3).normalize();
+    skyHor.copy(skyDusk).lerp(cB.copy(skyNight).multiplyScalar(1.8), k); skyTop.copy(dayTop).lerp(nightTop, Math.max(k, 0.6));
+    if (G.blood) skyHor.lerp(bloodSky, k * 0.7);
+    sunCol.setRGB(1, 0.6, 0.35); night = k;
+  }
+  moonDir.set(-Math.cos((tod / CYCLE) * Math.PI * 2), 0.55, -0.4).normalize();
+  // the light in the world
+  const light = night > 0 ? 0.25 + (1 - night) * 0.3 : 0.4 + el * 1.25;
+  sun.intensity = light; sun.target.position.copy(P.pos);
+  if (night > 0.5) { sun.position.set(P.pos.x + moonDir.x * 90, P.pos.y + 90, P.pos.z + moonDir.z * 90); sun.color.setHex(G.blood ? 0xff5040 : 0x8aa6ff); }
+  else { sun.position.set(P.pos.x + sunDir.x * 100, P.pos.y + sunDir.y * 100 + 10, P.pos.z + sunDir.z * 100); sun.color.copy(sunCol); }
+  hemi.color.copy(skyTop).lerp(cB.setRGB(1, 1, 1), 0.4); hemi.groundColor.setHex(G.theme.id === "frost" ? 0x8090a0 : G.theme.id === "desert" ? 0x8a6a40 : 0x557040); hemi.intensity = 0.3 + light * 0.3;
+  scene.background = skyHor; scene.fog.color.copy(skyHor);
+  if (env) env.update(dt, { top: skyTop, horizon: skyHor, sunDir, moonDir, night, sunColor: sunCol, blood: G.blood });
+}
+function makeEnv() { env = world ? createEnvironment(scene, camera, world, QUALITY, G.theme) : null; }
 function setTheme(i) { G.worldIdx = i; G.theme = WORLDS[i] || WORLDS[0]; skyDay.setHex(G.theme.sky.day); skyDusk.setHex(G.theme.sky.dusk); skyNight.setHex(G.theme.sky.night); }
 function updateDayNight(dt) {
   if (G.isHost) {
@@ -755,18 +846,7 @@ function updateDayNight(dt) {
     if (before < DAY_LEN && G.tod >= DAY_LEN) hostNight();
     if (G.tod >= CYCLE) { G.tod -= CYCLE; hostDay(); }
   } else G.tod = Math.min(CYCLE - 0.01, G.tod + dt);
-  let light, sky;
-  if (G.tod < DAY_LEN) {
-    const p = G.tod / DAY_LEN, el = Math.sin(p * Math.PI);
-    sun.position.set(P.pos.x + Math.cos(p * Math.PI) * 80, P.pos.y + 15 + el * 90, P.pos.z + 30);
-    light = 0.35 + el * 1.25; sky = p > 0.85 ? skyC.copy(skyDay).lerp(skyDusk, (p - 0.85) / 0.15) : p < 0.08 ? skyC.copy(skyDusk).lerp(skyDay, p / 0.08) : skyC.copy(skyDay);
-    sun.color.setHex(p > 0.85 || p < 0.08 ? 0xffc08a : 0xfff2d8);
-  } else {
-    const p = (G.tod - DAY_LEN) / NIGHT_LEN; sun.position.set(P.pos.x - 60, P.pos.y + 90, P.pos.z - 40); sun.color.setHex(0x8aa0ff);
-    light = 0.35; const k = Math.min(1, p * 6, (1 - p) * 6); sky = skyC.copy(p < 0.5 ? skyDusk : skyDay).lerp(skyNight, k); if (G.blood) { sky.lerp(bloodSky, k * 0.6); sun.color.setHex(0xff5040); }
-  }
-  sun.intensity = light; sun.target.position.copy(P.pos); hemi.intensity = 0.25 + light * 0.32;
-  scene.background = sky; scene.fog.color.copy(sky);
+  applySky(G.tod, dt);
   for (const l of world.villageLights) l.intensity = G.night ? 2.2 : 0;
   for (const l of world.lanterns) l.material.color.setHex(G.night ? 0xffd27a : 0x8a7a5a);
 }
@@ -781,7 +861,9 @@ function nameTag(text) {
 }
 function remoteFor(id, name) {
   let r = G.remotes[id]; if (r) return r;
-  let mesh = makeCharacter("knight", { height: 1.85, hide: KNIGHT_HIDE });
+  // every friend gets their own plume and cape colour from their name
+  let hue = 0; for (const ch of name || "Ven") hue = (hue * 31 + ch.charCodeAt(0)) % 360;
+  let mesh = makeCharacter("knight", { height: 1.85, hide: KNIGHT_HIDE, plume: new THREE.Color().setHSL(hue / 360, 0.65, 0.45).getHex() });
   if (!mesh) { mesh = new THREE.Group(); const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.2, 0.4), new THREE.MeshLambertMaterial({ color: 0x3b6fb5 })); b.position.y = 0.9; const h = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), new THREE.MeshLambertMaterial({ color: 0xe0b48f })); h.position.y = 1.7; mesh.add(b, h); }
   const tag = nameTag(name || "Ven"); tag.position.y = 2.35; mesh.add(tag); scene.add(mesh);
   r = G.remotes[id] = { wid: "", id, name, mesh, pos: new THREE.Vector3(), tpos: new THREE.Vector3(), yaw: 0, tyaw: 0, hp: 100, max: 100, dead: false, sw: 0, at: performance.now(), first: true };
@@ -791,10 +873,10 @@ function removeRemote(id) { const r = G.remotes[id]; if (!r) return; scene.remov
 const nameOf = (id) => (id === G.myId ? P.name : G.remotes[id]?.name || "En ven");
 function applyRemoteState(id, s) {
   const r = remoteFor(id, s.n);
-  r.aid = s.a; r.tpos.set(s.x, s.y, s.z); r.tyaw = s.yaw; r.hp = s.hp; r.max = s.max; r.at = performance.now();
+  r.aid = s.a; r.pc = s.pc || 0; r.tpos.set(s.x, s.y, s.z); r.tyaw = s.yaw; r.hp = s.hp; r.max = s.max; r.at = performance.now();
   // a shield on the arm once they have bought armour
   const shield = r.mesh.userData.model?.getObjectByName("Round_Shield"); if (shield) shield.visible = !!s.a && s.a !== "none";
-  if (s.w && s.w !== r.wid) { r.wid = s.w; const w = WEAPONS.find((x) => x.id === s.w) || BOWS.find((x) => x.id === s.w) || LONGBOWS.find((x) => x.id === s.w); if (w) holdWeapon(r.mesh, w); }
+  if (s.w && s.w !== r.wid) { r.wid = s.w; const w = WEAPONS.find((x) => x.id === s.w) || RANGED.find((x) => x.id === s.w); if (w) holdWeapon(r.mesh, w); }
   if (r.first) { r.pos.copy(r.tpos); r.yaw = s.yaw; r.first = false; }
   if (s.pt && s.pt !== r.pt) { if (r.petMesh) scene.remove(r.petMesh); r.petMesh = petMesh(s.pt); scene.add(r.petMesh); r.ppos = new THREE.Vector3(s.px, 0, s.pz); }
   if (!s.pt && r.petMesh) { scene.remove(r.petMesh); r.petMesh = null; }
@@ -825,7 +907,7 @@ function broadcast(msg, except) { if (G.mode !== "host") return; for (const [id,
 function sendTo(id, msg) { const c = conns[id]; if (c && c.open) c.send(msg); }
 function sendHost(msg) { if (hostConn && hostConn.open) hostConn.send(msg); }
 function bannerAll(title, sub) { banner(title, sub); broadcast({ t: "ev", e: "banner", title, sub }); }
-function myState() { return { n: P.name, x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), yaw: +P.yaw.toFixed(2), hp: Math.round(P.hp), max: Math.round(S.maxHp), dead: P.dead ? 1 : 0, sw: P.swings, pt: pet ? pet.def.id : 0, px: pet ? +pet.x.toFixed(1) : 0, pz: pet ? +pet.z.toFixed(1) : 0, w: P.slot === "bow" && P.bow ? P.bow.id : P.slot === "longbow" && P.longbow ? P.longbow.id : P.weapon.id, st: P.swingType, a: P.armor.id }; }
+function myState() { return { n: P.name, x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), yaw: +P.yaw.toFixed(2), hp: Math.round(P.hp), max: Math.round(S.maxHp), dead: P.dead ? 1 : 0, sw: P.swings, pc: Object.values(P.n).reduce((a, b) => a + b, 0), pt: pet ? pet.def.id : 0, px: pet ? +pet.x.toFixed(1) : 0, pz: pet ? +pet.z.toFixed(1) : 0, w: P.slot === "ranged" && P.ranged ? P.ranged.id : P.weapon.id, st: P.swingType, a: P.armor.id }; }
 function startHosting() {
   G.code = makeCode(); peer = new Peer(PREFIX + G.code);
   peer.on("open", () => { G.mode = "host"; toast(`Spillet er åbent for venner. Koden er ${G.code}`, "good"); renderCode(); });
@@ -911,7 +993,7 @@ let netT = 0, allDeadT = 0;
 function netTick(dt) {
   netT -= dt; if (netT > 0) return; netT = 0.1;
   if (G.mode === "host") {
-    const pl = { [G.myId]: myState() }; for (const [id, r] of Object.entries(G.remotes)) pl[id] = { n: r.name, x: +r.tpos.x.toFixed(2), y: +r.tpos.y.toFixed(2), z: +r.tpos.z.toFixed(2), yaw: r.tyaw, hp: r.hp, max: r.max, dead: r.dead ? 1 : 0, sw: r.sw, pt: r.pt || 0, px: r.ppos ? r.ppos.x : 0, pz: r.ppos ? r.ppos.z : 0, w: r.wid, a: r.aid };
+    const pl = { [G.myId]: myState() }; for (const [id, r] of Object.entries(G.remotes)) pl[id] = { n: r.name, x: +r.tpos.x.toFixed(2), y: +r.tpos.y.toFixed(2), z: +r.tpos.z.toFixed(2), yaw: r.tyaw, hp: r.hp, max: r.max, dead: r.dead ? 1 : 0, sw: r.sw, pc: r.pc || 0, pt: r.pt || 0, px: r.ppos ? r.ppos.x : 0, pz: r.ppos ? r.ppos.z : 0, w: r.wid, a: r.aid };
     broadcast({ t: "snap", day: G.day, tod: +G.tod.toFixed(2), night: G.night, mobs: mobSnapshot(G), pl });
     flushHurt();
     // everyone down at once: the run is over
@@ -940,17 +1022,16 @@ addEventListener("keydown", (e) => {
   if (k === "f") tryRoll();
   if (k === "g") placePing();
   if (k === "1" && P.slot !== "melee") { P.slot = "melee"; P.charging = false; buildWeapon(); }
-  if (k === "3") { if (!P.longbow) toast("Du har ingen bue endnu. Køb en hos smeden.", "bad"); else if (P.slot !== "longbow") { P.slot = "longbow"; P.charging = false; buildWeapon(); } }
-  if (k === "2") { if (!P.bow) toast("Du har ingen armbrøst endnu. Køb en hos smeden.", "bad"); else if (P.slot !== "bow") { P.slot = "bow"; buildWeapon(); } }
+  if (k === "2") { if (!P.ranged) toast("Du har intet afstandsvåben endnu. Køb en bue, armbrøst eller tryllestav hos smeden.", "bad"); else if (P.slot !== "ranged") { P.slot = "ranged"; P.charging = false; buildWeapon(); } }
   if ("wasd".includes(k) && k.length === 1) { const now = performance.now(); if (now - (P.lastTap[k] || 0) < 260) tryRoll(k); P.lastTap[k] = now; }
 });
 addEventListener("contextmenu", (e) => e.preventDefault());
 // closing the tab by accident (for example Ctrl+W) asks first while a game is running
 addEventListener("beforeunload", (e) => { if (G.started && $("dead").hidden) { e.preventDefault(); e.returnValue = ""; } });
-addEventListener("wheel", (e) => { if (!locked) return; const slots = ["melee", ...(P.bow ? ["bow"] : []), ...(P.longbow ? ["longbow"] : [])]; if (slots.length < 2) return; const i = slots.indexOf(P.slot); P.slot = slots[(i + (e.deltaY > 0 ? 1 : slots.length - 1)) % slots.length]; P.charging = false; buildWeapon(); });
+addEventListener("wheel", () => { if (!locked || !P.ranged) return; P.slot = P.slot === "ranged" ? "melee" : "ranged"; P.charging = false; buildWeapon(); });
 addEventListener("keyup", (e) => { const k = e.key.toLowerCase(); keys[k] = false; if (k === "tab" && tabOpen) { tabOpen = false; if (pausedFrom !== "panel") closePowers(); } });
 addEventListener("mousedown", (e) => {
-  if (e.button === 0) { keys.mouse = true; if (locked && !P.dead && !anyModal()) { if (P.slot === "bow") attack(); else { P.charging = true; P.chargeT = 0; } } }
+  if (e.button === 0) { keys.mouse = true; if (locked && !P.dead && !anyModal()) { if (P.slot === "ranged" && P.ranged && P.ranged.type !== "bow") attack(); else { P.charging = true; P.chargeT = 0; } } }
   if (e.button === 2 && locked) special();
 });
 addEventListener("mouseup", (e) => { if (e.button === 0) { keys.mouse = false; releaseCharge(); } });
@@ -1014,7 +1095,7 @@ function updatePlayer(dt) {
   P.attackCd -= dt; P.iframe -= dt;
   if (P.swingT >= 0) { P.swingT += dt / (S.attackTime * (P.swingType === "heavy" ? 1.3 : 1)); if (!P.swingHit && P.swingT >= 0.35) swingHits(); if (P.swingT >= 1) P.swingT = -1; }
   const controls = !P.dead && !anyModal();
-  if (controls && P.attackCd <= 0 && keys.mouse && locked && P.slot === "bow") attack(); // the crossbow keeps shooting while held
+  if (controls && P.attackCd <= 0 && keys.mouse && locked && P.slot === "ranged" && P.ranged && P.ranged.type !== "bow") attack(); // crossbows and wands keep shooting while held
   if (P.queued && P.attackCd <= 0) { P.queued = false; if (controls) attack(); }
   if (P.charging) { if (!controls) { P.charging = false; P.chargeT = 0; } else { const before = P.chargeT; P.chargeT += dt; if (P.slot === "melee" && before < heavyTime() && P.chargeT >= heavyTime()) sfx.coin(); } }
   const f = controls ? (keys.w ? 1 : 0) - (keys.s ? 1 : 0) : 0, s = controls ? (keys.d ? 1 : 0) - (keys.a ? 1 : 0) : 0;
@@ -1035,7 +1116,10 @@ function updatePlayer(dt) {
   }
   const ground = Math.max(world.height(P.pos.x, P.pos.z), -1.0);
   P.vel.y -= 24 * dt; P.pos.y += P.vel.y * dt;
-  if (P.pos.y <= ground) { P.pos.y = ground; P.vel.y = 0; if (!P.onGround) { P.onGround = true; P.airLeft = S.airJumps; } } else if (P.pos.y > ground + 0.05) P.onGround = false;
+  if (P.pos.y <= ground) {
+    P.pos.y = ground; P.vel.y = 0; if (!P.onGround) { P.onGround = true; P.airLeft = S.airJumps; }
+    if (P.quakeLand) { P.quakeLand = false; sfx.slam([P.pos.x, P.pos.z]); G.shake(0.5); G.burst(P.pos.x, P.pos.y + 0.2, P.pos.z, 0xb59a6a, 40, 10); for (const m of G.mobs) { if (m.dying || m.dead) continue; const dx = m.x - P.pos.x, dz = m.z - P.pos.z, d = Math.hypot(dx, dz); if (d < 6 + m.r) { const crit = Math.random() < S.crit; hitMob(m.id, S.damage * 1.4 * (crit ? 2 : 1), { crit, kx: (dx / (d || 1)) * 12, kz: (dz / (d || 1)) * 12, heavy: true }); } } }
+  } else if (P.pos.y > ground + 0.05) P.onGround = false;
   if (!P.dead) P.hp = Math.min(S.maxHp, P.hp + S.regen * dt);
   shakeA = Math.max(0, shakeA - dt * 1.8);
   const eye = P.dead ? 0.5 : 1.65;
@@ -1059,12 +1143,25 @@ function renderShop() {
   $("shop-coins").textContent = `Du har ${P.coins} mønter`;
   const list = $("shop-list"); list.textContent = "";
   const head = (t) => { const h = document.createElement("h3"); h.textContent = t; list.appendChild(h); };
-  head("Våben");
-  for (const w of WEAPONS) {
-    const desc = `${w.desc} Skade ${w.dmg}, ${(1 / w.time).toFixed(1)} slag i sek., rækkevidde ${w.range} m`;
-    if (P.weapon.id === w.id) list.appendChild(shopRow(w.name, desc, "I brug", { disabled: true }));
-    else if (P.owned[w.id]) list.appendChild(shopRow(w.name, desc, "Brug", { onclick: () => { P.weapon = w; restat(); buildWeapon(); renderShop(); } }));
-    else list.appendChild(shopRow(w.name, desc, `Køb (${w.price})`, { primary: true, disabled: P.coins < w.price, onclick: () => { if (P.coins < w.price) return; P.coins -= w.price; P.owned[w.id] = true; P.weapon = w; restat(); buildWeapon(); sfx.buy(); renderShop(); } }));
+  head("Nærkampsvåben (tast 1)");
+  for (const [type, T] of Object.entries(MELEE_TYPES)) {
+    const sub = document.createElement("p"); sub.className = "shop-sub"; sub.textContent = `${T.name}: ${T.desc}`; list.appendChild(sub);
+    for (const w of WEAPONS.filter((x) => x.type === type)) {
+      const desc = `${w.desc} Skade ${w.dmg}, ${(1 / w.time).toFixed(1)} slag i sek., rækkevidde ${w.range} m${w.crit ? `, +${Math.round(w.crit * 100)} % kritisk` : ""}`;
+      if (P.weapon.id === w.id) list.appendChild(shopRow(w.name, desc, "I brug", { disabled: true }));
+      else if (P.owned[w.id]) list.appendChild(shopRow(w.name, desc, "Brug", { onclick: () => { P.weapon = w; P.slot = "melee"; restat(); buildWeapon(); renderShop(); } }));
+      else list.appendChild(shopRow(w.name, desc, `Køb (${w.price})`, { primary: true, disabled: P.coins < w.price, onclick: () => { if (P.coins < w.price) return; P.coins -= w.price; P.owned[w.id] = true; P.weapon = w; P.slot = "melee"; restat(); buildWeapon(); sfx.buy(); renderShop(); } }));
+    }
+  }
+  head("Afstandsvåben (tast 2, uendelig ammunition)");
+  for (const [type, T] of Object.entries(RANGED_TYPES)) {
+    const sub = document.createElement("p"); sub.className = "shop-sub"; sub.textContent = `${T.name}: ${T.desc}`; list.appendChild(sub);
+    for (const b of RANGED.filter((x) => x.type === type)) {
+      const desc = `${b.desc} Skade ${b.dmg}${b.draw ? ` fuldt spændt (${b.draw} sek.)` : `, ${(1 / b.time).toFixed(1)} skud i sek.`}${b.aoe ? `, rammer i ${b.aoe} m` : ""}`;
+      if (P.ranged && P.ranged.id === b.id) list.appendChild(shopRow(b.name, desc, "I brug", { disabled: true }));
+      else if (P.ownedRanged[b.id]) list.appendChild(shopRow(b.name, desc, "Brug", { onclick: () => { P.ranged = b; P.slot = "ranged"; buildWeapon(); renderShop(); } }));
+      else list.appendChild(shopRow(b.name, desc, `Køb (${b.price})`, { primary: true, disabled: P.coins < b.price, onclick: () => { if (P.coins < b.price) return; P.coins -= b.price; P.ownedRanged[b.id] = true; P.ranged = b; P.slot = "ranged"; buildWeapon(); sfx.buy(); renderShop(); } }));
+    }
   }
   head("Rustning");
   for (const a of ARMORS.slice(1)) {
@@ -1072,18 +1169,6 @@ function renderShop() {
     if (P.armor.id === a.id) list.appendChild(shopRow(a.name, desc, "Har den på", { disabled: true }));
     else if (P.ownedArmor[a.id]) list.appendChild(shopRow(a.name, desc, "Tag på", { onclick: () => { P.armor = a; restat(); renderShop(); } }));
     else list.appendChild(shopRow(a.name, desc, `Køb (${a.price})`, { primary: true, disabled: P.coins < a.price, onclick: () => { if (P.coins < a.price) return; P.coins -= a.price; P.ownedArmor[a.id] = true; P.armor = a; restat(); sfx.buy(); renderShop(); } }));
-  }
-  head("Buer (tast 3, hold knappen nede for at spænde)");
-  for (const b of LONGBOWS) {
-    const desc = `${b.desc} Op til ${b.dmg} skade, fuldt spændt på ${b.draw} sek. Uendelige pile.`;
-    if (P.ownedLong[b.id]) list.appendChild(shopRow(b.name, desc, P.longbow && P.longbow.id === b.id ? "I brug" : "Brug", { disabled: P.longbow && P.longbow.id === b.id, onclick: () => { P.longbow = b; P.slot = "longbow"; buildWeapon(); renderShop(); } }));
-    else list.appendChild(shopRow(b.name, desc, `Køb (${b.price})`, { primary: true, disabled: P.coins < b.price, onclick: () => { if (P.coins < b.price) return; P.coins -= b.price; P.ownedLong[b.id] = true; P.longbow = b; P.slot = "longbow"; buildWeapon(); sfx.buy(); renderShop(); } }));
-  }
-  head("Armbrøster (tast 2, skyder så længe du holder knappen nede)");
-  for (const b of BOWS) {
-    const desc = `${b.desc} Skade ${b.dmg}, ${(1 / b.time).toFixed(1)} skud i sek.`;
-    if (P.ownedBows[b.id]) list.appendChild(shopRow(b.name, desc, P.bow && P.bow.id === b.id ? "I brug" : "Brug", { disabled: P.bow && P.bow.id === b.id, onclick: () => { P.bow = b; P.slot = "bow"; buildWeapon(); renderShop(); } }));
-    else list.appendChild(shopRow(b.name, desc, `Køb (${b.price})`, { primary: true, disabled: P.coins < b.price, onclick: () => { if (P.coins < b.price) return; P.coins -= b.price; P.ownedBows[b.id] = true; P.bow = b; P.slot = "bow"; buildWeapon(); sfx.buy(); renderShop(); } }));
   }
   head("Følgesvende");
   for (const c of PETS) {
@@ -1136,7 +1221,7 @@ let codeT = 0;
 function updateHUD(dt) {
   $("hp-fill").style.width = (clamp(P.hp / S.maxHp, 0, 1) * 100) + "%"; txt("hp-text", `${Math.ceil(Math.max(0, P.hp))} / ${Math.round(S.maxHp)}`);
   $("st-fill").style.width = (clamp(P.stamina / S.stamina, 0, 1) * 100) + "%";
-  txt("coins", `${P.coins} mønter`); txt("slot", `${P.slot === "bow" && P.bow ? P.bow.name : P.slot === "longbow" && P.longbow ? P.longbow.name : P.weapon.name}${P.bow || P.longbow ? " (1/2/3 skifter)" : ""}${P.slot === "melee" ? " · Hold venstreklik: overhåndsslag" : ""} · Højreklik: ${specialName()} ${P.specialCd > 0 ? `(${Math.ceil(P.specialCd)} s)` : "klar"}`); txt("potions", P.potions ? `${P.potions} eliksir (Q)` : "");
+  txt("coins", `${P.coins} mønter`); txt("slot", `${P.slot === "ranged" && P.ranged ? P.ranged.name : P.weapon.name}${P.ranged ? " (1/2 skifter)" : ""}${P.slot === "melee" ? " · Hold venstreklik: overhåndsslag" : ""} · Højreklik: ${specialName()} ${P.specialCd > 0 ? `(${Math.ceil(P.specialCd)} s)` : "klar"}`); txt("potions", P.potions ? `${P.potions} eliksir (Q)` : "");
   txt("day", `Dag ${G.day}`); txt("goal", G.hearts.lit ? `Mål: besejr ${bossName("warden")}` : `Mål: bosshjerter ${G.hearts.got.length}/3, så fyrtårnet`); txt("clock", G.night ? `Morgen om ${fmt(CYCLE - G.tod)}` : `Nat om ${fmt(DAY_LEN - G.tod)}`);
   $("clock").className = G.night ? "night" : "";
   const it = nearestInteract();
@@ -1152,7 +1237,7 @@ function updateHUD(dt) {
   const boss = G.mobs.find((m) => m.boss && !m.dying);
   $("bossbar").hidden = !boss;
   if (boss) { txt("boss-name", `${boss.def.name}${boss.level > 1 ? ` (niveau ${boss.level})` : ""}`); $("boss-fill").style.width = (clamp(boss.hp / boss.maxHp, 0, 1) * 100) + "%"; }
-  const ch = P.charging ? Math.min(1, P.chargeT / (P.slot === "longbow" && P.longbow ? P.longbow.draw : heavyTime())) : 0;
+  const ch = P.charging ? Math.min(1, P.chargeT / (P.slot === "ranged" && P.ranged && P.ranged.type === "bow" ? P.ranged.draw : heavyTime())) : 0;
   $("cross").style.transform = `scale(${1 + ch * 2.5})`; $("cross").style.background = ch >= 1 ? "#ffd23a" : ch > 0 ? "#ffb070" : "#fff";
   hurtA = Math.max(0, hurtA - dt * 1.5); $("hurt").style.opacity = String(P.dead ? 0.5 : hurtA + (P.hp / S.maxHp < 0.3 ? 0.25 + Math.sin(G.time * 6) * 0.1 : 0));
   $("downed").hidden = !(P.dead && online());
@@ -1218,7 +1303,7 @@ $("b-travel").onclick = () => { if (!$("b-travel").hidden && G.hearts.lit) hostT
 function buildWorld(scatter) {
   if (world) return;
   world = G.world = createWorld(scene, seed, QUALITY, { scatter, theme: G.theme });
-  world.spawnApples(Math.round(260 * G.diff.apples));
+  world.spawnApples(Math.round(260 * G.diff.apples)); makeEnv();
 }
 function beginPlay() {
   initAudio(); G.started = true; G.paused = false; $("menu").hidden = true; $("hud").hidden = false;
@@ -1262,13 +1347,13 @@ modelsReady.then(() => {
   if (params.get("join")) { $("code").value = params.get("join"); }
 });
 buildWorldForMenu();
-function buildWorldForMenu() { world = G.world = createWorld(scene, menuWorldSeed, QUALITY, { scatter: true, theme: G.theme }); world.spawnApples(Math.round(260 * G.diff.apples)); }
+function buildWorldForMenu() { world = G.world = createWorld(scene, menuWorldSeed, QUALITY, { scatter: true, theme: G.theme }); world.spawnApples(Math.round(260 * G.diff.apples)); makeEnv(); }
 // a guest needs the host's island instead of the menu one
 function swapWorldTo(newSeed) {
   if (world && world.seed === newSeed) return;
   const keep = new Set([camera, hemi, sun, sun.target, pMesh]);
   for (const o of [...scene.children]) if (!keep.has(o)) scene.remove(o);
-  world = G.world = null; seed = newSeed;
+  world = G.world = null; env = null; seed = newSeed;
 }
 
 // ---------------------------------------------------------------- main loop
@@ -1280,13 +1365,13 @@ function frame(now) {
   if (!G.started) {
     menuA += realDt * 0.04; const r = 160;
     camera.position.set(Math.cos(menuA) * r, 70, Math.sin(menuA) * r); camera.lookAt(world.village.x, 5, world.village.z);
-    sun.position.set(80, 100, 30); sun.target.position.set(0, 0, 0); scene.background = skyDay; scene.fog.color.copy(skyDay);
+    applySky(DAY_LEN * 0.32, realDt);
     renderer.render(scene, camera); return;
   }
   const dt = G.paused ? 0 : realDt;
   if (!G.paused) {
     G.time += dt;
-    updateSpecial(dt); updatePlayer(dt); updateArrows(dt); updatePet(dt); updatePings(dt); updateDayNight(dt);
+    updateSpecial(dt); updatePlayer(dt); updateArrows(dt); updateBolts(dt); updatePet(dt); updatePings(dt); updateDayNight(dt);
     if (G.isHost) { updateSpawning(dt); updateMobs(G, dt); } else updatePuppets(G, dt);
     updateHazards(G, dt); updateCoins(dt); updateApples(); if (online()) updateRevive(dt); updateChests(dt); updateRemotes(dt);
     for (let i = bolts.length - 1; i >= 0; i--) { bolts[i].t -= dt; if (bolts[i].t <= 0) { scene.remove(bolts[i].line); bolts.splice(i, 1); } }
@@ -1295,9 +1380,8 @@ function frame(now) {
   }
   if (online()) netTick(realDt);
   updateParticles(dt); updateFloaters(realDt); updateHUD(realDt); updateMinimap(realDt);
-  world.water.position.y = -0.1 + Math.sin(G.time * 0.8) * 0.05;
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);
 
-if (location.hash === "#debug") window.__slash = { G, P, keys, hostTravel, win, LONGBOWS, releaseCharge, heavyAttack, WEAPONS, ARMORS, BOWS, buildWeapon, special, tryRoll, hostNight, myArrows, setPet, hostMerchant, placePing, get merchant() { return merchant; }, get pet() { return pet; }, relics, renderRelics, openMerchant, pings, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };
+if (location.hash === "#debug") window.__slash = { G, P, keys, makeCharacter, holdWeapon, hostTravel, win, RANGED, releaseCharge, heavyAttack, WEAPONS, ARMORS, myBolts, buildWeapon, special, tryRoll, hostNight, myArrows, setPet, hostMerchant, placePing, get merchant() { return merchant; }, get pet() { return pet; }, relics, renderRelics, openMerchant, pings, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };

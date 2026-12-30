@@ -93,6 +93,7 @@ label{font-size:13px;color:var(--muted);margin-top:4px}
 .slider label{margin:0;color:var(--ink)}
 .slider input{padding:0;border:0;background:none;accent-color:var(--accent)}
 .slider span{text-align:right;color:var(--muted);font-size:13px}
+.shop-sub{margin:10px 0 0;color:var(--muted);font-size:13px}
 #shop-list h3{margin:12px 0 0;font:400 20px var(--title);color:var(--gold);letter-spacing:.03em}
 #hurt{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(200,0,0,.7) 100%)}
 

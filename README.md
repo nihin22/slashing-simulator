@@ -46,7 +46,7 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 
 - Plain HTML, CSS and JavaScript modules, no build step. 3D with [three.js](https://threejs.org) 0.160 and multiplayer with [PeerJS](https://peerjs.com) 1.5, both from unpkg.
 - The island is generated from a seed (`?seed=123` plays a specific island again). Trees, rocks and apples are instanced.
-- Skeleton enemies and other players are animated KayKit models; the other monsters and the bosses are built in code. Sound effects are synthesised with the Web Audio API; the music is three CC0 tracks. See [CREDITS.md](CREDITS.md).
+- Everything you see is built in code: the characters and their animations (walk, run, swings, overhead blows, shots, spells, hits, deaths), every weapon, the painted sky with sun, moon, clouds and stars, waving grass and flowers, fireflies, snow and dust, birds and rolling water. No model or texture files. Sound effects are synthesised with the Web Audio API; the music is three CC0 tracks. See [CREDITS.md](CREDITS.md).
 
 ## Privacy
 
