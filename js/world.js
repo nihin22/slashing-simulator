@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CHESTS, chestDef } from "./powerups.js";
 import { WORLDS } from "./worlds.js";
+import { prop, propParts, propSize, hasProp } from "./models.js";
 
 // ---------------------------------------------------------------- seeded random and value noise
 export function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
@@ -81,7 +82,13 @@ export function createWorld(scene, seed, quality, { scatter = true, theme = WORL
   const CELL = 8, grid = new Map(), boxes = [];
   const key = (x, z) => Math.floor(x / CELL) + "," + Math.floor(z / CELL);
   // a solid round thing; h is how tall it is, so arrows can fly over low rocks but not through trees
-  function addCircle(x, z, r, h = 3) { const k = key(x, z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push({ x, z, r, y0: height(x, z), h }); }
+  function addCircle(x, z, r, h = 3, sc = 0) { const k = key(x, z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push({ x, z, r, y0: height(x, z), h, sc }); }
+  // inside the leaves of a tree? (for the camera, which must not end up in a tree top)
+  function canopyAt(x, y, z) {
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const list = grid.get(cx + i + "," + (cz + j)); if (!list) continue; for (const o of list) { if (!o.sc) continue; const up = y - o.y0; if (up < 1.2 * o.sc || up > 7 * o.sc) continue; const r = 2.6 * o.sc * (1 - (up - 1.4 * o.sc) / (5.6 * o.sc)) + 0.5; if (Math.hypot(x - o.x, z - o.z) < r) return true; } }
+    return false;
+  }
   // is this point inside a tree, rock, house or stall?
   function solidAt(x, y, z) {
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
@@ -117,42 +124,50 @@ export function createWorld(scene, seed, quality, { scatter = true, theme = WORL
     return { x: village.x + 25, z: village.z };
   }
 
-  // ---------------------------------------------------------------- trees and rocks (instanced)
+  // ---------------------------------------------------------------- trees and rocks: KayKit models, instanced so thousands of them stay cheap
   const nTrees = quality === "low" ? 1100 : 1700;
-  let trunkG = new THREE.CylinderGeometry(0.22, 0.32, 2.2, 6); trunkG.translate(0, 1.1, 0);
-  let leafG = mergeGeometries([new THREE.ConeGeometry(1.7, 3.2, 7).translate(0, 3.4, 0), new THREE.ConeGeometry(1.25, 2.4, 7).translate(0, 4.9, 0)]);
-  let trunkColor = 0x6b4a2f;
-  if (T.tree === "cactus") {
-    // a cactus: a tall green body and two arms
-    trunkG = new THREE.CylinderGeometry(0.45, 0.5, 4.2, 8); trunkG.translate(0, 2.1, 0); trunkColor = 0x3f8a3a;
-    leafG = mergeGeometries([new THREE.CylinderGeometry(0.28, 0.3, 1.6, 7).translate(0.9, 2.8, 0), new THREE.CylinderGeometry(0.3, 0.3, 0.9, 7).rotateZ(Math.PI / 2).translate(0.5, 2.1, 0), new THREE.CylinderGeometry(0.26, 0.28, 1.3, 7).translate(-0.85, 2.3, 0), new THREE.CylinderGeometry(0.28, 0.28, 0.8, 7).rotateZ(Math.PI / 2).translate(-0.45, 1.7, 0)]);
-  } else if (T.tree === "snow") {
-    // a pine with snow on it
-    leafG = mergeGeometries([new THREE.ConeGeometry(1.7, 3.2, 7).translate(0, 3.4, 0), new THREE.ConeGeometry(1.25, 2.4, 7).translate(0, 4.9, 0), new THREE.ConeGeometry(0.75, 1.2, 7).translate(0, 6.0, 0)]);
-  }
-  const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: trunkColor, flatShading: true }), nTrees);
-  const leaves = new THREE.InstancedMesh(leafG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), nTrees);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s3 = new THREE.Vector3(), p3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  const treeSpots = [];
-  let placed = 0;
-  for (let t = 0; t < nTrees * 6 && placed < nTrees; t++) {
+  // a cactus has no model in the packs, so it is built here
+  function cactusParts() {
+    const g = mergeGeometries([new THREE.CylinderGeometry(0.45, 0.5, 4.2, 8).translate(0, 2.1, 0), new THREE.CylinderGeometry(0.28, 0.3, 1.6, 7).translate(0.9, 2.8, 0), new THREE.CylinderGeometry(0.3, 0.3, 0.9, 7).rotateZ(Math.PI / 2).translate(0.5, 2.1, 0), new THREE.CylinderGeometry(0.26, 0.28, 1.3, 7).translate(-0.85, 2.3, 0), new THREE.CylinderGeometry(0.28, 0.28, 0.8, 7).rotateZ(Math.PI / 2).translate(-0.45, 1.7, 0)]);
+    return { parts: [{ geometry: g, material: new THREE.MeshLambertMaterial({ color: 0x4f9a46, flatShading: true }) }], radius: 0.5 };
+  }
+  const snowTint = T.tree === "snow" ? 0xdde8f2 : undefined;
+  const KINDS = T.tree === "cactus" ? [["cactus", 4.5, 4], ["dead_L", 6.5, 2], ["dead_M", 4.5, 2]] : [["tree_A", 6.5, 3], ["tree_B", 6, 3], ["trees_A", 7.5, 2], ["trees_B", 7.5, 2]];
+  const kinds = [];
+  for (const [name, h, w] of KINDS) {
+    const pp = name === "cactus" || !hasProp(name) ? (name === "cactus" || T.tree === "cactus" ? cactusParts() : null) : propParts(name, h, snowTint);
+    if (!pp) continue;
+    const meshes = pp.parts.map((p) => { const im = new THREE.InstancedMesh(p.geometry, p.material, nTrees); im.castShadow = true; im.receiveShadow = true; im.count = 0; scene.add(im); return im; });
+    kinds.push({ name, meshes, weight: w, n: 0, canopy: name.startsWith("tree") });
+  }
+  if (!kinds.length) { // nothing loaded: simple cones
+    const g = mergeGeometries([new THREE.CylinderGeometry(0.22, 0.32, 2.2, 6).translate(0, 1.1, 0), new THREE.ConeGeometry(1.7, 3.2, 7).translate(0, 3.4, 0)]);
+    const im = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0x3f7a3a, flatShading: true }), nTrees); im.count = 0; im.castShadow = true; scene.add(im); kinds.push({ name: "cone", meshes: [im], weight: 1, n: 0, canopy: true });
+  }
+  const totalW = kinds.reduce((a, k) => a + k.weight, 0);
+  const treeSpots = [], treeInst = [];
+  for (let t = 0, placed = 0; t < nTrees * 6 && placed < nTrees; t++) {
     const x = (R() - 0.5) * ISLAND_R * 2, z = (R() - 0.5) * ISLAND_R * 2;
     if (!onLand(x, z, 1.6, 20) || nearVillage(x, z, 7)) continue;
     if (hills(x * 0.03 + 50, z * 0.03) < -0.15 && R() < 0.8) continue; // forests and clearings
-    const sc = 0.8 + R() * 0.7; q.setFromAxisAngle(up, R() * 6.28); s3.set(sc, sc * (0.85 + R() * 0.4), sc); p3.set(x, height(x, z) - 0.15, z);
-    m4.compose(p3, q, s3); trunks.setMatrixAt(placed, m4); leaves.setMatrixAt(placed, m4);
-    const [lh, lhv, ls, ll] = T.leaf; leaves.setColorAt(placed, T.tree === "snow" && R() < 0.6 ? c.setRGB(0.88 + R() * 0.1, 0.92 + R() * 0.06, 0.98) : c.setHSL(lh + R() * lhv, ls + R() * 0.2, ll + R() * 0.1));
-    addCircle(x, z, 0.45 * sc, 6 * sc); treeSpots.push([x, z]); placed++;
+    let r = R() * totalW, kind = kinds[0]; for (const k of kinds) { if (r < k.weight) { kind = k; break; } r -= k.weight; }
+    const sc = 0.75 + R() * 0.6; q.setFromAxisAngle(up, R() * 6.28); s3.set(sc, sc * (0.9 + R() * 0.25), sc); p3.set(x, height(x, z) - 0.1, z);
+    m4.compose(p3, q, s3);
+    for (const im of kind.meshes) { im.setMatrixAt(kind.n, m4); im.count = kind.n + 1; }
+    treeInst.push({ x, z, kind, i: kind.n }); kind.n++;
+    addCircle(x, z, 0.45 * sc, 6 * sc, kind.canopy ? sc : 0); treeSpots.push([x, z]); placed++;
   }
-  trunks.count = leaves.count = placed; trunks.castShadow = leaves.castShadow = true; scene.add(trunks, leaves);
-  const nRocks = 420, rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x8a8781, flatShading: true }), nRocks);
-  let rp = 0;
-  for (let t = 0; t < nRocks * 5 && rp < nRocks; t++) {
+  // rocks of five shapes
+  const rockKinds = ["rock_A", "rock_B", "rock_C", "rock_D", "rock_E"].filter(hasProp).map((n) => { const pp = propParts(n, 1, T.id === "desert" ? 0xe0b890 : T.id === "frost" ? 0xd8e4f0 : undefined); return pp.parts.map((p) => { const im = new THREE.InstancedMesh(p.geometry, p.material, 120); im.count = 0; im.castShadow = true; im.receiveShadow = true; scene.add(im); return im; }); });
+  if (!rockKinds.length) rockKinds.push([(() => { const im = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.6, 0), new THREE.MeshLambertMaterial({ color: 0x8a8781, flatShading: true }), 120); im.count = 0; im.castShadow = true; scene.add(im); return im; })()]);
+  for (let t = 0, rp = 0; t < 420 * 5 && rp < 420; t++) {
     const x = (R() - 0.5) * ISLAND_R * 2, z = (R() - 0.5) * ISLAND_R * 2; if (!onLand(x, z, 0.4, 34) || nearVillage(x, z, 4)) continue;
-    const sc = 0.4 + R() * R() * 2.2; q.setFromEuler(new THREE.Euler(R(), R() * 6, R())); s3.set(sc * (1 + R() * 0.5), sc * 0.7, sc); p3.set(x, height(x, z), z);
-    m4.compose(p3, q, s3); rocks.setMatrixAt(rp, m4); if (sc > 0.9) addCircle(x, z, sc * 0.9, sc * 1.1); rp++;
+    const meshes = rockKinds[rp % rockKinds.length]; if (meshes[0].count >= 120) { rp++; continue; }
+    const sc = 0.6 + R() * R() * 2.4; q.setFromAxisAngle(up, R() * 6.28); s3.set(sc * (1 + R() * 0.4), sc * (0.8 + R() * 0.4), sc); p3.set(x, height(x, z) - 0.1, z);
+    m4.compose(p3, q, s3); const n = meshes[0].count; for (const im of meshes) { im.setMatrixAt(n, m4); im.count = n + 1; }
+    if (sc > 1.0) addCircle(x, z, sc * 0.6, sc * 0.9); rp++;
   }
-  rocks.count = rp; rocks.castShadow = true; scene.add(rocks);
 
   // ---------------------------------------------------------------- apples under the trees: walk over one to eat it
   const MAX_APPLES = 420, appleG = new THREE.SphereGeometry(0.2, 8, 6);
@@ -173,55 +188,69 @@ export function createWorld(scene, seed, quality, { scatter = true, theme = WORL
   for (let i = 0; i < MAX_APPLES; i++) { appleList[i] = { taken: true }; apples.setMatrixAt(i, hidden); }
   scene.add(apples);
 
-  // ---------------------------------------------------------------- villages: houses around a square, a smith's stall, a well, lanterns
-  const wallM = new THREE.MeshLambertMaterial({ color: 0xe8dcc0, flatShading: true }), roofM = new THREE.MeshLambertMaterial({ color: 0xa8432f, flatShading: true }), woodM = new THREE.MeshLambertMaterial({ color: 0x7a5534, flatShading: true });
+  // ---------------------------------------------------------------- villages: KayKit houses around a square, a blacksmith, a well, lantern posts and clutter
+  const woodM = new THREE.MeshLambertMaterial({ color: 0x7a5534, flatShading: true });
   const smiths = [], lanterns = [], villageLights = [], statues = [];
-  for (const v of villages) {
-    const vg = new THREE.Group(); scene.add(vg);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2 + 0.6, d = 11.5, x = v.x + Math.cos(a) * d, z = v.z + Math.sin(a) * d, w = 4.2, l = 5;
-      const h = new THREE.Group(); h.position.set(x, v.y, z); h.rotation.y = -a + Math.PI / 2;
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 2.8, l), wallM); wall.position.y = 1.4; wall.castShadow = wall.receiveShadow = true;
-      const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 3.4, 2, 4, 1), roofM); roof.position.y = 3.8; roof.rotation.y = Math.PI / 4; roof.scale.set(1, 1, 1.25); roof.castShadow = true;
-      const door = new THREE.Mesh(new THREE.BoxGeometry(1, 1.8, 0.1), woodM); door.position.set(0, 0.9, l / 2 + 0.03);
-      h.add(wall, roof, door); vg.add(h); addCircle(x, z, (Math.hypot(w, l) / 2) * 0.95, 4.8);
-    }
+  // place a prop on the ground; returns it (or null if its model is missing)
+  function put(group, name, x, z, rotY, opts) { const o = prop(name, opts); if (!o) return null; o.position.set(x, height(x, z), z); o.rotation.y = rotY || 0; group.add(o); return o; }
+  const colours = ["red", "blue", "yellow"];
+  villages.forEach((v, vi) => {
+    const vg = new THREE.Group(); scene.add(vg); const col = colours[vi % 3];
+    const houses = ["home_A", "home_B", "tavern", "home_A", "market"];
+    houses.forEach((hn, i) => {
+      const a = (i / houses.length) * Math.PI * 2 + 0.6, d = 12.5, x = v.x + Math.cos(a) * d, z = v.z + Math.sin(a) * d;
+      const name = `${hn}_${col}`, h = hn === "tavern" ? 7.5 : hn === "market" ? 5 : 6.5;
+      const o = put(vg, name, x, z, -a - Math.PI / 2, { height: h });
+      if (o) { const sz = propSize(name), k = h / sz.y; addCircle(x, z, Math.max(sz.x, sz.z) * k * 0.42, h); o.position.y = v.y - 0.05; }
+      else { const wall = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.8, 5), new THREE.MeshLambertMaterial({ color: 0xe8dcc0, flatShading: true })); wall.position.set(x, v.y + 1.4, z); vg.add(wall); addCircle(x, z, 3.1, 4.8); }
+    });
+    // the smith: a blacksmith building behind his counter, a weapon rack and his wares
     const smith = { x: v.x, z: v.z - 3.5 }; smiths.push(smith);
+    const bs = put(vg, `blacksmith_${col}`, v.x, v.z - 7.5, 0, { height: 6.5 }); if (bs) { bs.position.y = v.y - 0.05; addCircle(v.x, v.z - 7.5, 2.6, 6.5); }
     const stall = new THREE.Group(); stall.position.set(smith.x, v.y, smith.z);
-    const counter = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1, 1), woodM); counter.position.y = 0.5; counter.castShadow = true;
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.12, 2.2), new THREE.MeshLambertMaterial({ color: 0x2f6aa8 })); awning.position.set(0, 2.7, -0.4); awning.rotation.x = -0.18;
-    const postG = new THREE.CylinderGeometry(0.08, 0.08, 2.7, 5);
-    for (const sx of [-1.7, 1.7]) { const p = new THREE.Mesh(postG, woodM); p.position.set(sx, 1.35, 0.4); stall.add(p); }
-    const anvil = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.4, 0.35), new THREE.MeshLambertMaterial({ color: 0x333338 })); anvil.position.set(0.8, 1.2, 0);
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1, 1), woodM); counter.position.y = 0.5; counter.castShadow = true; stall.add(counter);
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 1.4, 7), new THREE.MeshLambertMaterial({ color: 0x5b3a22, flatShading: true })); body.position.set(0, 1.0, -1.0);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.33, 8, 6), new THREE.MeshLambertMaterial({ color: 0xe0b48f, flatShading: true })); head.position.set(0, 2.0, -1.0);
     const beard = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.5, 6), new THREE.MeshLambertMaterial({ color: 0x8a5a2b })); beard.position.set(0, 1.7, -0.75); beard.rotation.x = Math.PI;
-    const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.06, 10), new THREE.MeshLambertMaterial({ color: 0x8a8f99 })); shield.rotation.x = Math.PI / 2; shield.position.set(1.3, 1.7, -0.4);
-    for (let i = 0; i < 3; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.1, 0.03), new THREE.MeshLambertMaterial({ color: [0xb8b8c0, 0x8fd3ff, 0xffc94a][i], emissive: [0, 0x113344, 0x332200][i] })); s.position.set(-1.1 + i * 0.35, 1.6, -0.35); s.rotation.z = 0.15; stall.add(s); }
-    stall.add(counter, awning, anvil, body, head, beard, shield); vg.add(stall);
+    stall.add(body, head, beard); vg.add(stall);
+    const ss = prop("sword_shield", { height: 0.9 }); if (ss) { ss.position.set(0.6, 1.0, 0); stall.add(ss); }
+    put(vg, "weaponrack", v.x + 2.6, v.z - 4.2, 0, { height: 1.6 }); put(vg, "barrel", v.x - 2.5, v.z - 4.0, 0.3, { height: 1.0 }); put(vg, "crate_big", v.x - 3.2, v.z - 3.2, 0.8, { height: 0.9 });
     boxes.push({ x0: smith.x - 1.7, x1: smith.x + 1.7, z0: smith.z - 1.6, z1: smith.z + 0.55, top: v.y + 2.8 });
-    const well = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.1, 0.9, 10), new THREE.MeshLambertMaterial({ color: 0x9c9890, flatShading: true })); well.position.set(v.x + 3.5, v.y + 0.45, v.z + 3); well.castShadow = true; vg.add(well); addCircle(well.position.x, well.position.z, 1.1);
+    // the well in the middle
+    const well = put(vg, `well_${col}`, v.x + 3.5, v.z + 3, 0, { height: 3 });
+    if (!well) { const w = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.1, 0.9, 10), new THREE.MeshLambertMaterial({ color: 0x9c9890, flatShading: true })); w.position.set(v.x + 3.5, v.y + 0.45, v.z + 3); vg.add(w); }
+    else well.position.y = v.y - 0.05;
+    addCircle(v.x + 3.5, v.z + 3, 1.3, 3);
+    // lantern posts with a warm glow at night
     for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.2, x = v.x + Math.cos(a) * 7, z = v.z + Math.sin(a) * 7;
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.6, 5), woodM); pole.position.set(x, v.y + 1.3, z);
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.4, 0.35), new THREE.MeshBasicMaterial({ color: 0xffd27a })); lamp.position.set(x, v.y + 2.75, z);
-      vg.add(pole, lamp); lanterns.push(lamp);
+      const a = (i / 4) * Math.PI * 2 + 0.2, x = v.x + Math.cos(a) * 7.5, z = v.z + Math.sin(a) * 7.5;
+      const post = put(vg, "lantern_post", x, z, -a, { height: 3.2 }); if (post) post.position.y = v.y;
+      else { const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.6, 5), woodM); pole.position.set(x, v.y + 1.3, z); vg.add(pole); }
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd27a })); lamp.position.set(x, v.y + 2.75, z); vg.add(lamp); lanterns.push(lamp);
     }
+    // everyday clutter: barrels, crates, sacks, a cart, a flag, a tent, firewood
+    const clutter = [["barrel", 1.0], ["crate_small", 0.7], ["sack", 0.7], ["barrels", 1.1], ["crates_stacked", 1.6], ["wheelbarrow", 1.0], ["lumber", 0.8], ["keg", 1.0], ["bucket", 0.5]];
+    for (let i = 0; i < 12; i++) {
+      const a = R() * Math.PI * 2, d = 8.5 + R() * 2.5, x = v.x + Math.cos(a) * d, z = v.z + Math.sin(a) * d; const [n, h] = clutter[i % clutter.length];
+      const o = put(vg, n, x, z, R() * 6.28, { height: h }); if (o) o.position.y = v.y;
+    }
+    const flag = put(vg, vi % 2 ? "flag_blue" : "flag_red", v.x - 6, v.z - 5, 0.4, { height: 4 }); if (flag) flag.position.y = v.y;
+    const tent = put(vg, "tent", v.x + 8, v.z - 9, -0.6, { height: 2.6 }); if (tent) { tent.position.y = v.y; addCircle(v.x + 8, v.z - 9, 1.6, 2.6); }
     // a statue where fallen team mates can be brought back for coins
     {
       const sx = v.x - 3.5, sz = v.z + 3.2, stone = new THREE.MeshLambertMaterial({ color: 0xcfcac0, flatShading: true });
       const st = new THREE.Group(); st.position.set(sx, v.y, sz);
       const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.6, 1.4), stone); plinth.position.y = 0.3;
       const fig = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 1.6, 7), stone); fig.position.y = 1.4;
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), stone); head.position.y = 2.45;
+      const hd = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), stone); hd.position.y = 2.45;
       const wingG = new THREE.BoxGeometry(0.1, 1.1, 0.7);
       const wl = new THREE.Mesh(wingG, stone); wl.position.set(-0.35, 1.7, 0.25); wl.rotation.z = 0.5; const wr = new THREE.Mesh(wingG, stone); wr.position.set(0.35, 1.7, 0.25); wr.rotation.z = -0.5;
       const halo = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 6, 16), new THREE.MeshBasicMaterial({ color: 0xffe9a0 })); halo.position.y = 2.85; halo.rotation.x = Math.PI / 2;
-      st.add(plinth, fig, head, wl, wr, halo); st.traverse((o) => { if (o.isMesh) o.castShadow = true; }); vg.add(st);
+      st.add(plinth, fig, hd, wl, wr, halo); st.traverse((o) => { if (o.isMesh) o.castShadow = true; }); vg.add(st);
       addCircle(sx, sz, 0.8, 3); statues.push({ x: sx, z: sz, v });
     }
     const light = new THREE.PointLight(0xffc070, 0, 30, 1.6); light.position.set(v.x, v.y + 4, v.z); scene.add(light); villageLights.push(light);
-  }
+  });
 
   // ---------------------------------------------------------------- the lighthouse on the coast: put the three boss hearts in it to call the last boss
   let lh = null, lhScore = Infinity;
@@ -255,37 +284,45 @@ export function createWorld(scene, seed, quality, { scatter = true, theme = WORL
     lighthouse.beam = new THREE.PointLight(0xfff2a0, 0, 120, 1.2); lighthouse.beam.position.set(lighthouse.x, lighthouse.y + top + 1.1, lighthouse.z); scene.add(lighthouse.beam);
     // clear trees and rocks off the spot
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-    treeSpots.forEach(([x, z], i) => { if (Math.hypot(x - lighthouse.x, z - lighthouse.z) < 9) { trunks.setMatrixAt(i, zero); leaves.setMatrixAt(i, zero); } });
+    for (const t of treeInst) if (Math.hypot(t.x - lighthouse.x, t.z - lighthouse.z) < 9) for (const im of t.kind.meshes) { im.setMatrixAt(t.i, zero); im.instanceMatrix.needsUpdate = true; }
     for (const [k, list] of grid) grid.set(k, list.filter((o) => Math.hypot(o.x - lighthouse.x, o.z - lighthouse.z) > 9));
     addCircle(lighthouse.x, lighthouse.z, 3.4, 20);
   }
 
   // ---------------------------------------------------------------- chests (four price levels plus the free golden reward) and tombstones
-  const chestG = { base: new THREE.BoxGeometry(1.1, 0.6, 0.75), lid: new THREE.BoxGeometry(1.14, 0.25, 0.79), band: new THREE.BoxGeometry(1.16, 0.08, 0.81), lock: new THREE.BoxGeometry(0.18, 0.22, 0.05) };
-  const lockM = new THREE.MeshLambertMaterial({ color: 0xf2c440, emissive: 0x332200 }), chestMats = new Map();
+  // chests: the KayKit chest (its lid opens), tinted for iron and silver, the golden one for gold and rewards
+  const chestG = { base: new THREE.BoxGeometry(1.1, 0.6, 0.75), lid: new THREE.BoxGeometry(1.14, 0.25, 0.79) };
+  const chestMats = new Map();
   const mat = (hex, glow) => { const k = hex + ":" + glow; if (!chestMats.has(k)) chestMats.set(k, new THREE.MeshLambertMaterial({ color: hex, emissive: glow || 0, flatShading: true })); return chestMats.get(k); };
+  const TIER_TINT = [null, 0x9aa4b4, 0xe6eef8, null];
   const chests = [], tombs = [];
   let nextId = 1;
   function addChest(x, z, tier, id) {
-    const def = chestDef(tier), g = new THREE.Group(), y = height(x, z), shiny = tier === 3 || tier === "reward";
-    const body = mat(def.color, shiny ? 0x3a2800 : 0), band = mat(def.band, 0);
-    const base = new THREE.Mesh(chestG.base, body); base.position.y = 0.3; base.castShadow = true;
-    const lid = new THREE.Group(); lid.position.set(0, 0.6, -0.38);
-    const lidM = new THREE.Mesh(chestG.lid, body); lidM.position.set(0, 0.12, 0.38); lid.add(lidM);
-    const bandM = new THREE.Mesh(chestG.band, band); bandM.position.y = 0.45;
-    const lock = new THREE.Mesh(chestG.lock, lockM); lock.position.set(0, 0.55, 0.4);
-    g.add(base, lid, bandM, lock); g.scale.setScalar(def.size); g.position.set(x, y, z); g.rotation.y = ((x * 7.13 + z * 3.7) % 6.28); scene.add(g);
-    const ch = { id: id || nextId++, x, z, tier, golden: tier === "reward", mesh: g, lid, open: false, t: 0 };
+    const def = chestDef(tier), y = height(x, z), gold = tier === 3 || tier === "reward";
+    let g = prop(gold ? "chest_gold" : "chest", { height: 0.95 * def.size, tint: gold ? undefined : TIER_TINT[tier] || undefined }), lid = null;
+    if (g) {
+      lid = g.getObjectByName("chest_lid");
+      if (tier === "reward") g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(0x3a2a00); } });
+      if (tier === 2) g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(0x10141c); } });
+    } else {
+      g = new THREE.Group(); const body = mat(def.color, gold ? 0x3a2800 : 0);
+      const base = new THREE.Mesh(chestG.base, body); base.position.y = 0.3; base.castShadow = true;
+      lid = new THREE.Group(); lid.position.set(0, 0.6, -0.38); const lidM = new THREE.Mesh(chestG.lid, body); lidM.position.set(0, 0.12, 0.38); lid.add(lidM);
+      g.add(base, lid); g.scale.setScalar(def.size);
+    }
+    g.position.set(x, y, z); g.rotation.y = ((x * 7.13 + z * 3.7) % 6.28); scene.add(g);
+    const ch = { id: id || nextId++, x, z, tier, golden: tier === "reward", mesh: g, lid: lid || new THREE.Group(), open: false, t: 0 };
     nextId = Math.max(nextId, ch.id + 1); chests.push(ch); return ch;
   }
-  const stoneM = new THREE.MeshLambertMaterial({ color: 0x6d6a75, flatShading: true }), moundM = new THREE.MeshLambertMaterial({ color: 0x4f3d2a, flatShading: true });
+  // graves: a KayKit gravestone on a mound of earth with candles, and a glowing rune that shows what lies beneath
   function addTomb(x, z, type, id) {
     const g = new THREE.Group(), y = height(x, z);
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.9, 0.4), stoneM); slab.position.y = 0.95; slab.castShadow = true;
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.4, 10, 1, false, 0, Math.PI), stoneM); top.rotation.set(Math.PI / 2, 0, Math.PI / 2); top.position.y = 1.9;
-    const rune = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.05), new THREE.MeshBasicMaterial({ color: TOMB_TYPES[type].color })); rune.position.set(0, 1.2, 0.21); rune.rotation.z = Math.PI / 4;
-    const mound = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, 2.2), moundM); mound.position.set(0, 0.1, 1.3);
-    g.add(slab, top, rune, mound); g.position.set(x, y, z); g.rotation.y = ((x * 5.1 + z * 2.3) % 6.28); scene.add(g);
+    const stone = prop("gravestone", { height: 2.1 }); if (stone) g.add(stone); else { const slab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.9, 0.4), mat(0x6d6a75)); slab.position.y = 0.95; g.add(slab); }
+    const dirt = prop("grave_dirt", { height: 0.35 }); if (dirt) { dirt.position.z = 1.4; g.add(dirt); }
+    const candles = prop("candles", { height: 0.5 }); if (candles) { candles.position.set(0.9, 0, 0.5); g.add(candles); }
+    const skull = prop("skull", { height: 0.35 }); if (skull) { skull.position.set(-0.8, 0, 0.7); skull.rotation.y = 0.6; g.add(skull); }
+    const rune = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), new THREE.MeshBasicMaterial({ color: TOMB_TYPES[type].color })); rune.position.set(0, 2.7, 0); g.add(rune);
+    g.position.set(x, y, z); g.rotation.y = ((x * 5.1 + z * 2.3) % 6.28); scene.add(g);
     addCircle(x, z, 0.8, 2.2);
     const t = { id: id || nextId++, x, z, type, mesh: g, rune, used: false, alive: 0 };
     nextId = Math.max(nextId, t.id + 1); tombs.push(t); return t;
@@ -311,5 +348,5 @@ export function createWorld(scene, seed, quality, { scatter = true, theme = WORL
   }
   mg.putImageData(img, 0, 0);
 
-  return { seed, theme: T, lighthouse, height, collide, solidAt, lineBlocked, addChest, addTomb, scatterNew, spawnApples, takeApple, appleList, randomLand, onLand, nearVillage, village, villages, smiths, statues, chests, tombs, lanterns, villageLights, water, mapCanvas, CHESTS };
+  return { seed, theme: T, lighthouse, height, collide, solidAt, lineBlocked, canopyAt, addChest, addTomb, scatterNew, spawnApples, takeApple, appleList, randomLand, onLand, nearVillage, village, villages, smiths, statues, chests, tombs, lanterns, villageLights, water, mapCanvas, CHESTS };
 }

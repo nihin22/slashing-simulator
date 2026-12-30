@@ -42,6 +42,7 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 | Q | Drink a healing potion |
 | Tab | Power-ups |
 | G | Put a marker where you look |
+| V | Third person (default) or first person |
 | M | Music on/off |
 | Esc | Pause and settings |
 
@@ -49,7 +50,7 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 
 - Plain HTML, CSS and JavaScript modules, no build step. 3D with [three.js](https://threejs.org) 0.160 and multiplayer with [PeerJS](https://peerjs.com) 1.5, both from unpkg.
 - The island is generated from a seed (`?seed=123` plays a specific island again). Trees, rocks and apples are instanced.
-- Everything you see is built in code: the characters and their animations (walk, run, swings, overhead blows, shots, spells, hits, deaths), every weapon, the painted sky with sun, moon, clouds and stars, waving grass and flowers, fireflies, snow and dust, birds and rolling water. No model or texture files. Sound effects are synthesised with the Web Audio API; the music is three CC0 tracks. See [CREDITS.md](CREDITS.md).
+- Characters, weapons, buildings, trees, rocks, props, chests and coins are CC0 KayKit models (Kay Lousberg); trees and rocks are instanced so thousands stay cheap. The sky (sun, moon, clouds, stars), waving grass and flowers, fireflies, snow, dust, birds and rolling water are made in code, as are the monsters the packs do not have. Sound effects are synthesised with the Web Audio API; the music is three CC0 tracks. See [CREDITS.md](CREDITS.md).
 
 ## Privacy
 

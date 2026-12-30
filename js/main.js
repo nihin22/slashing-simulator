@@ -5,7 +5,7 @@ import { createWorld, ISLAND_R, SIZE, TOMB_TYPES } from "./world.js";
 import { POWERUPS, RARITY, RARITIES, byId, rollPowerup, stats, WEAPONS, MELEE_TYPES, RANGED, RANGED_TYPES, ARMORS, POTION, CHESTS, chestDef, oddsText, DIFFICULTY } from "./powerups.js";
 import { breakShield, MOBS, BOSSES, spawnMob, spawnBoss, updateMobs, updateHazards, clearHazards, makeHazard, mobSnapshot, applyMobSnapshot, updatePuppets, splitSlime, dieAnim } from "./mobs.js";
 import { initAudio, sfx, setListener, setMusic, toggleMusic, volume, setVolume } from "./audio.js";
-import { modelsReady, makeCharacter, makeWeapon, holdWeapon } from "./models.js";
+import { modelsReady, makeCharacter, makeWeapon, holdWeapon, prop } from "./models.js";
 import { WORLDS, unlockedWorlds, unlockWorld } from "./worlds.js";
 import { createEnvironment } from "./env.js";
 
@@ -15,7 +15,7 @@ const DAY_LEN = 180, NIGHT_LEN = 100, CYCLE = DAY_LEN + NIGHT_LEN;
 const params = new URLSearchParams(location.search);
 
 // ---------------------------------------------------------------- settings (saved in this browser only)
-const settings = { sens: 1, quality: "normal" };
+const settings = { sens: 1, quality: "normal", view: "third" };
 try { Object.assign(settings, JSON.parse(localStorage.getItem("slash.settings") || "{}")); settings.quality = localStorage.getItem("slash.quality") || settings.quality; } catch (e) {}
 const saveSettings = () => { try { localStorage.setItem("slash.settings", JSON.stringify(settings)); localStorage.setItem("slash.quality", settings.quality); } catch (e) {} };
 
@@ -155,9 +155,42 @@ function updateTrail() {
   }
   trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true; trail.visible = trailPts.length > 1;
 }
+// ---------------------------------------------------------------- third person: your own knight, and a camera over the shoulder
+let avatar = null, avatarWid = "", avatarSw = 0, camDist = 4.6;
+const camWant = new THREE.Vector3(), camHead = new THREE.Vector3();
+function placeThirdCamera(dt) {
+  const back = new THREE.Vector3(0, 0, 1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, "YXZ")), right = new THREE.Vector3(1, 0, 0).applyEuler(new THREE.Euler(0, P.yaw, 0));
+  camHead.set(P.pos.x, P.pos.y + (P.dead ? 0.8 : 1.75), P.pos.z).addScaledVector(right, 0.55);
+  // pull in when a tree, wall or hill is in the way
+  let d = 4.6;
+  for (let t = 0.4; t <= 4.6; t += 0.3) { camWant.copy(camHead).addScaledVector(back, t); if (world.solidAt(camWant.x, camWant.y, camWant.z) || world.canopyAt(camWant.x, camWant.y, camWant.z) || camWant.y < world.height(camWant.x, camWant.z) + 0.3) { d = Math.max(0.6, t - 0.4); break; } }
+  camDist += (d - camDist) * Math.min(1, dt * (d < camDist ? 20 : 4));
+  camera.position.copy(camHead).addScaledVector(back, camDist);
+  camera.position.x += (Math.random() - 0.5) * shakeA * 0.5; camera.position.y += (Math.random() - 0.5) * shakeA * 0.5;
+  camera.rotation.set(P.pitch, P.yaw, 0);
+}
+function updateAvatar(dt, moving, sprint) {
+  const want = settings.view === "third" && G.started;
+  if (!want) { if (avatar) avatar.visible = false; return; }
+  if (!avatar) { avatar = makeCharacter("knight", { height: 1.85, plume: 0xe0a020 }); scene.add(avatar); avatarWid = ""; }
+  avatar.visible = true; if (!avatar.parent) scene.add(avatar); // a new island clears the scene
+  const shield = avatar.getObjectByName("Round_Shield"); if (shield) shield.visible = P.armor.id !== "none";
+  const wid = P.slot === "ranged" && P.ranged ? P.ranged.id : P.weapon.id;
+  if (wid !== avatarWid) { avatarWid = wid; holdWeapon(avatar, P.slot === "ranged" && P.ranged ? P.ranged : P.weapon); }
+  avatar.position.set(P.pos.x, P.pos.y, P.pos.z); avatar.rotation.y = P.yaw + (P.spin > 0 ? G.time * 18 : 0);
+  const a = avatar.userData.anim;
+  if (P.dead) { if (!avatar.userData.down) { avatar.userData.down = true; a.once("death", { hold: true }); } }
+  else {
+    if (avatar.userData.down) { avatar.userData.down = false; a.once("spawn"); }
+    if (P.swings !== avatarSw) { avatarSw = P.swings; a.once(P.slot === "ranged" ? (P.ranged && P.ranged.type === "wand" ? "cast" : "shoot") : P.swingType === "heavy" ? "heavy" : P.swingType === "slash" ? "slash" : "attack", { speed: 1.4 }); }
+    if (P.roll > 0 && !avatar.userData.rolling) { avatar.userData.rolling = true; a.once("jump", { speed: 1.7 }); } else if (P.roll <= 0) avatar.userData.rolling = false;
+    a.loop(P.charging && P.slot === "ranged" ? "aim" : moving ? (sprint ? "run" : "run") : P.slot === "ranged" ? "aim" : "idle", moving ? (sprint ? 1.4 : 1) : 1);
+  }
+  a.update(dt);
+}
 function animateHand(moving) {
   const bob = moving && P.onGround ? Math.sin(G.time * 11) * 0.025 : 0;
-  hand.position.set(0.42, -0.38 + bob, -0.7); hand.visible = !P.dead;
+  hand.position.set(0.42, -0.38 + bob, -0.7); hand.visible = !P.dead && settings.view !== "third";
   const HEAVY = heavyTime();
   const RT = P.slot === "ranged" && P.ranged ? P.ranged.type : null;
   if (RT === "bow") {
@@ -192,7 +225,7 @@ function dropCoins(x, y, z, value) {
   value = Math.max(1, Math.round(value)); const n = Math.min(8, Math.ceil(value / 4));
   for (let i = 0; i < n; i++) {
     const v = Math.floor(value / n) + (i < value % n ? 1 : 0); if (v <= 0) continue;
-    const mesh = new THREE.Mesh(coinG, coinM); mesh.position.set(x, y + 1, z); scene.add(mesh);
+    const mesh = prop("coin", { height: 0.42 }) || new THREE.Mesh(coinG, coinM); mesh.position.set(x, y + 1, z); scene.add(mesh);
     const a = Math.random() * 6.28, s = 1.5 + Math.random() * 2.5;
     coins.push({ x, y: y + 1, z, vx: Math.cos(a) * s, vz: Math.sin(a) * s, vy: 5 + Math.random() * 3, value: v, mesh, t: Math.random() * 6, age: 0 });
   }
@@ -361,8 +394,20 @@ const rangedTime = () => (P.ranged.time || 0.3) / (1 + 0.1 * (P.n.atkspd || 0));
 const powerMult = () => 1 + 0.1 * (P.n.dmg || 0) + 0.25 * (P.n.giant || 0);
 // ---------------------------------------------------------------- magic from a wand or staff: bolts that seek monsters and burst
 const myBolts = [], boltG = new THREE.SphereGeometry(0.18, 8, 6);
+// where you are aiming: straight ahead in first person; in third person, from you towards what the crosshair points at
+const aimV = new THREE.Vector3(), aimP = new THREE.Vector3();
+function aimDir(spread, fromY) {
+  const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, "YXZ"));
+  if (settings.view === "third") {
+    aimP.copy(camera.position);
+    for (let i = 0; i < 160; i++) { aimP.addScaledVector(dir, 0.5); if (aimP.y < world.height(aimP.x, aimP.z) || world.solidAt(aimP.x, aimP.y, aimP.z) || G.mobs.some((m) => !m.dying && Math.hypot(m.x - aimP.x, m.z - aimP.z) < m.r + 0.2 && aimP.y > m.y && aimP.y < m.y + (m.hop || 0) + m.h)) break; }
+    dir.copy(aimP).sub(aimV.set(P.pos.x, P.pos.y + fromY, P.pos.z)).normalize();
+  }
+  if (spread) dir.applyEuler(new THREE.Euler((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread * 2, 0));
+  return dir;
+}
 function castBolt(spread) {
-  const R = P.ranged, dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch + (Math.random() - 0.5) * spread, P.yaw + (Math.random() - 0.5) * spread * 2, 0, "YXZ"));
+  const R = P.ranged, dir = aimDir(spread, 1.5);
   const mesh = new THREE.Mesh(boltG, new THREE.MeshBasicMaterial({ color: R.color })); scene.add(mesh);
   const pos = new THREE.Vector3(P.pos.x, P.pos.y + 1.5, P.pos.z).addScaledVector(dir, 0.8);
   myBolts.push({ pos, vel: dir.multiplyScalar(R.speed), mesh, life: 2.5, def: R, dmg: R.dmg * powerMult() });
@@ -394,7 +439,7 @@ function updateBolts(dt) {
 const look3 = new THREE.Vector3();
 const myArrows = [], arrowG = new THREE.BoxGeometry(0.05, 0.05, 0.9), arrowM = new THREE.MeshBasicMaterial({ color: 0x5a3a1a }), arrowGlowM = new THREE.MeshBasicMaterial({ color: 0x9fe9ff });
 function shootArrow(spread, def = P.ranged, power = 1) {
-  const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch + (Math.random() - 0.5) * spread, P.yaw + (Math.random() - 0.5) * spread * 2, 0, "YXZ"));
+  const dir = aimDir(spread, 1.55);
   const mesh = new THREE.Mesh(arrowG, def.glow ? arrowGlowM : arrowM); scene.add(mesh);
   const pos = new THREE.Vector3(P.pos.x, P.pos.y + 1.55, P.pos.z).addScaledVector(dir, 0.6);
   const bow = def.draw !== undefined, speed = def.speed * (bow ? 0.4 + 0.6 * power : 1);
@@ -514,7 +559,7 @@ function updatePet(dt) {
 // ---------------------------------------------------------------- map markers: G marks the spot you look at, for you and your friends
 const pings = [];
 function placePing() {
-  const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, "YXZ")), p = new THREE.Vector3(P.pos.x, P.pos.y + 1.65, P.pos.z);
+  const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, "YXZ")), p = camera.position.clone();
   for (let i = 0; i < 300; i++) { p.addScaledVector(dir, 0.6); if (p.y < world.height(p.x, p.z) || world.solidAt(p.x, p.y, p.z)) break; }
   const ev = { e: "ping", x: +p.x.toFixed(1), z: +p.z.toFixed(1), by: G.myId, name: P.name };
   if (G.mode === "client") sendHost({ t: "ev", ...ev }); else { broadcast({ t: "ev", ...ev }); onPing(ev); }
@@ -762,6 +807,8 @@ function grantPowerup(p, chest) {
   renderPowerups();
 }
 function updateChests(dt) {
+  for (const c of world.chests) c.mesh.visible = c.open || Math.abs(c.x - P.pos.x) + Math.abs(c.z - P.pos.z) < 140;
+  for (const t of world.tombs) t.mesh.visible = Math.abs(t.x - P.pos.x) + Math.abs(t.z - P.pos.z) < 160;
   for (let i = world.chests.length - 1; i >= 0; i--) {
     const c = world.chests[i]; if (!c.open) continue;
     c.t += dt; c.lid.rotation.x = -Math.min(1.9, c.t * 6);
@@ -1078,6 +1125,7 @@ addEventListener("keydown", (e) => {
   if (k === " ") jump();
   if (k === "f") tryRoll();
   if (k === "g") placePing();
+  if (k === "v") { settings.view = settings.view === "third" ? "first" : "third"; saveSettings(); toast(settings.view === "third" ? "Tredjeperson" : "Førsteperson"); }
   if (k === "1" && P.slot !== "melee") { P.slot = "melee"; P.charging = false; buildWeapon(); }
   if (k === "2") { if (!P.ranged) toast("Du har intet afstandsvåben endnu. Køb en bue, armbrøst eller tryllestav hos smeden.", "bad"); else if (P.slot !== "ranged") { P.slot = "ranged"; P.charging = false; buildWeapon(); } }
   if ("wasd".includes(k) && k.length === 1) { const now = performance.now(); if (now - (P.lastTap[k] || 0) < 260) tryRoll(k); P.lastTap[k] = now; }
@@ -1127,10 +1175,11 @@ let settingsFrom = "";
 function openSettings(from) {
   settingsFrom = from; $("settings").hidden = false; setPaused();
   for (const k of ["master", "music", "sfx"]) { $("vol-" + k).value = Math.round(volume[k] * 100); $("vol-" + k + "-v").textContent = Math.round(volume[k] * 100) + " %"; }
-  $("sens").value = Math.round(settings.sens * 100); $("sens-v").textContent = settings.sens.toFixed(2) + "x"; $("quality").value = settings.quality;
+  $("sens").value = Math.round(settings.sens * 100); $("sens-v").textContent = settings.sens.toFixed(2) + "x"; $("quality").value = settings.quality; $("view").value = settings.view;
 }
 function closeSettings() { $("settings").hidden = true; setPaused(); if (settingsFrom === "pause") openPause(); }
 for (const k of ["master", "music", "sfx"]) $("vol-" + k).oninput = (e) => { const v = e.target.value / 100; setVolume(k, v); $("vol-" + k + "-v").textContent = e.target.value + " %"; if (k === "sfx") sfx.coin(); };
+$("view").onchange = () => { settings.view = $("view").value; saveSettings(); };
 $("sens").oninput = (e) => { settings.sens = e.target.value / 100; $("sens-v").textContent = settings.sens.toFixed(2) + "x"; saveSettings(); };
 $("quality").onchange = () => { settings.quality = $("quality").value; saveSettings(); $("quality-note").textContent = "Grafikken skifter, næste gang siden indlæses."; };
 $("b-settings-close").onclick = closeSettings;
@@ -1180,11 +1229,17 @@ function updatePlayer(dt) {
   } else if (P.pos.y > ground + 0.05) P.onGround = false;
   if (!P.dead) P.hp = Math.min(S.maxHp, P.hp + S.regen * dt);
   shakeA = Math.max(0, shakeA - dt * 1.8);
-  const eye = P.dead ? 0.5 : 1.65;
-  camera.position.set(P.pos.x + (Math.random() - 0.5) * shakeA * 0.4, P.pos.y + eye + (mv.lengthSq() && P.onGround ? Math.sin(G.time * 11) * 0.04 : 0), P.pos.z + (Math.random() - 0.5) * shakeA * 0.4);
-  camera.rotation.set(P.pitch, P.yaw, P.dead ? 0.4 : P.roll > 0 ? Math.sin((P.roll / 0.35) * Math.PI) * 0.25 : 0);
-  if (P.roll > 0) camera.position.y -= Math.sin((P.roll / 0.35) * Math.PI) * 0.6;
-  animateHand(mv.lengthSq() > 0); updateTrail();
+  const third = settings.view === "third";
+  if (third) placeThirdCamera(dt);
+  else {
+    const eye = P.dead ? 0.5 : 1.65;
+    camera.position.set(P.pos.x + (Math.random() - 0.5) * shakeA * 0.4, P.pos.y + eye + (mv.lengthSq() && P.onGround ? Math.sin(G.time * 11) * 0.04 : 0), P.pos.z + (Math.random() - 0.5) * shakeA * 0.4);
+    camera.rotation.set(P.pitch, P.yaw, P.dead ? 0.4 : P.roll > 0 ? Math.sin((P.roll / 0.35) * Math.PI) * 0.25 : 0);
+    if (P.roll > 0) camera.position.y -= Math.sin((P.roll / 0.35) * Math.PI) * 0.6;
+  }
+  hand.visible = !third && !P.dead;
+  animateHand(mv.lengthSq() > 0); if (!third) updateTrail(); else trail.visible = false;
+  updateAvatar(dt, mv.lengthSq() > 0, sprint);
 }
 
 // ---------------------------------------------------------------- the smiths' shop: weapons, armour, potions
@@ -1398,13 +1453,12 @@ $("difficulty").value = "normal";
 }
 // the island behind the menu (a guest swaps it for the host's island when they join)
 let menuWorldSeed = seed;
-$("menu-msg").textContent = "Henter figurer...";
+$("menu-msg").textContent = "Henter øen og figurerne...";
 modelsReady.then(() => {
-  $("menu-msg").textContent = ""; buildWeapon();
+  $("menu-msg").textContent = ""; buildWeapon(); buildWorldForMenu();
   for (const b of ["b-solo", "b-host", "b-join"]) $(b).disabled = false;
   if (params.get("join")) { $("code").value = params.get("join"); }
 });
-buildWorldForMenu();
 function buildWorldForMenu() { world = G.world = createWorld(scene, menuWorldSeed, QUALITY, { scatter: true, theme: G.theme }); world.spawnApples(Math.round(260 * G.diff.apples)); makeEnv(); }
 // a guest needs the host's island instead of the menu one
 function swapWorldTo(newSeed) {
@@ -1420,6 +1474,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const realDt = Math.min(0.1, (now - last) / 1000); last = now;
   adaptResolution(realDt);
+  if (!world) { renderer.render(scene, camera); return; } // the models are still loading
   if (!G.started) {
     menuA += realDt * 0.04; const r = 160;
     camera.position.set(Math.cos(menuA) * r, 70, Math.sin(menuA) * r); camera.lookAt(world.village.x, 5, world.village.z);
