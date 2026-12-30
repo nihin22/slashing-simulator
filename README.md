@@ -14,6 +14,9 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 - Spend coins on **chests**: 20, 60, 150 or 300 coins. The dearer the chest, the better the odds of rare, epic and legendary **power-ups**. Power-ups stack without limit. Tab shows yours, all power-ups in the game and the chest odds.
 - **Tombstones** wake three monsters of one kind: grave guardians (hit hard), ghosts (teleport behind you), bomb skeletons (run in and explode), skeleton archers (shoot from afar) or giant slimes (split when they die). Beat all three for a free golden chest.
 - The smiths also sell **crossbows** for shooting from a distance; your bolts stick in trees too. Every weapon has a **special attack** on right click, and you can **dodge roll**.
+- Some nights a **travelling merchant** stands somewhere on the island (gold star on the map) and sells epic and legendary power-ups. The smiths also sell **companions**: a wolf pup that bites and a little dragon that shoots fire.
+- **G** puts a **marker** where you look, for you and your friends (beam in the world and a ring on the map).
+- When a run ends you get **relic dust**. Spend it under Relikvier in the menu on small lasting bonuses (start coins, health, damage, coins). Kept in your own browser.
 - Some nights are a **blood moon**: twice the monsters, twice the coins.
 - A monster about to strike glows red and shows a red patch on the ground where the blow will land. Step out of it. Arrows and magic stop at trees, rocks and walls (arrows stay stuck), and archers walk around for a clear shot.
 - A fallen team mate can be helped up by holding E next to them, or brought back at the statue in any village for coins. Otherwise they get up at dawn.
@@ -35,6 +38,7 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 | E | Open chest, wake tombstone, talk to a smith |
 | Q | Drink a healing potion |
 | Tab | Power-ups |
+| G | Put a marker where you look |
 | M | Music on/off |
 | Esc | Pause and settings |
 
@@ -47,7 +51,7 @@ A first-person survival roguelike that runs in the browser. You wake up on a ran
 ## Privacy
 
 - No login, no database, no cookies, no analytics. Nothing about you is stored on a server, shared or sold.
-- Only your name, settings and which worlds you have unlocked are kept in your own browser (local storage).
+- Only your name, settings, relics and which worlds you have unlocked are kept in your own browser (local storage).
 - Multiplayer: PeerJS's free public server is only used to connect the players. After that, names, positions and fights go directly between the players' browsers and are not stored anywhere.
 - The page is served by GitHub Pages and three.js and PeerJS by unpkg. Like any website, they can see technical data such as your IP address.
 

@@ -51,10 +51,23 @@ const P = {
   pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: Math.PI, pitch: 0, name: "",
   hp: 100, stamina: 100, staminaT: 0, coins: 0, n: {}, weapon: WEAPONS[0], armor: ARMORS[0], owned: { wood: true }, ownedArmor: { none: true }, onGround: true, airLeft: 0,
   attackCd: 0, swingT: -1, swingHit: false, swings: 0, hitCount: 0, iframe: 0, dead: false, potions: 0,
-  bow: null, ownedBows: {}, slot: "melee", specialCd: 0, dash: 0, spin: 0, spinTick: 0, roll: 0, rollDir: new THREE.Vector3(), dashHit: new Set(), lastTap: {},
+  bow: null, ownedBows: {}, pet: null, ownedPets: {}, slot: "melee", specialCd: 0, dash: 0, spin: 0, spinTick: 0, roll: 0, rollDir: new THREE.Vector3(), dashHit: new Set(), lastTap: {},
 };
 let S = stats(P.n, P.weapon, P.armor);
-const restat = () => { const old = S.maxHp; S = stats(P.n, P.weapon, P.armor); if (S.maxHp > old) P.hp += S.maxHp - old; P.hp = Math.min(P.hp, S.maxHp); };
+// relics: lasting bonuses between runs, bought with relic dust (kept in this browser only)
+const RELICS = [
+  { id: "purse", name: "Startpung", desc: "+30 mønter, når du starter", cost: 20 },
+  { id: "heart", name: "Hårdfør", desc: "+6 liv", cost: 25 },
+  { id: "edge", name: "Skarp", desc: "+4 % skade", cost: 30 },
+  { id: "luck", name: "Heldig", desc: "+5 % mønter", cost: 30 },
+];
+const RELIC_MAX = 10;
+let relics = { dust: 0, lv: {} };
+try { relics = Object.assign(relics, JSON.parse(localStorage.getItem("slash.relics") || "{}")); relics.lv ||= {}; } catch (e) {}
+const saveRelics = () => { try { localStorage.setItem("slash.relics", JSON.stringify(relics)); } catch (e) {} };
+const rl = (id) => relics.lv[id] || 0;
+const relicCost = (r) => r.cost * (rl(r.id) + 1);
+const restat = () => { const old = S.maxHp; S = stats(P.n, P.weapon, P.armor); S.maxHp += 6 * rl("heart"); S.damage *= 1 + 0.04 * rl("edge"); S.coinMult *= 1 + 0.05 * rl("luck"); if (S.maxHp > old) P.hp += S.maxHp - old; P.hp = Math.min(P.hp, S.maxHp); };
 const G = {
   scene, camera, world: null, player: P, mobs: [], hazards: [], time: 0, day: 1, tod: 25, night: false, paused: true, started: false,
   worldIdx: 0, theme: WORLDS[0], mode: "solo", myId: "host", hearts: { got: [], placed: [], lit: false }, diffKey: "normal", diff: DIFFICULTY.normal, remotes: {}, stats: { kills: 0, bosses: 0, chests: 0, coins: 0 },
@@ -310,6 +323,75 @@ function updateSpecial(dt) {
     for (const m of G.mobs) if (!m.dying && !m.dead && !P.dashHit.has(m.id) && Math.hypot(m.x - P.pos.x, m.z - P.pos.z) < 2 + m.r) { P.dashHit.add(m.id); const crit = Math.random() < S.crit; hitMob(m.id, S.damage * 1.6 * (crit ? 2 : 1), { crit, kx: fx * 6, kz: fz * 6 }); sfx.hit([m.x, m.z], crit); }
   }
 }
+// ---------------------------------------------------------------- companions: a wolf pup that bites, a little dragon that shoots fire
+const PETS = [
+  { id: "wolfpup", name: "Ulvehvalp", price: 600, dmg: 12, cd: 0.9, range: 1.8, desc: "Løber hen og bider de monstre, du slås med." },
+  { id: "dragon", name: "Lille drage", price: 2200, dmg: 26, cd: 1.4, range: 14, desc: "Flyver ved din skulder og skyder ildkugler." },
+];
+function petMesh(id) {
+  const g = new THREE.Group();
+  if (id === "wolfpup") {
+    const fur = new THREE.MeshLambertMaterial({ color: 0x9a8a78, flatShading: true });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.3, 0.7), fur); body.position.y = 0.45;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.32), fur); head.position.set(0, 0.6, -0.45);
+    const eyes = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.04, 0.02), new THREE.MeshBasicMaterial({ color: 0x222222 })); eyes.position.set(0, 0.65, -0.62);
+    for (const [x, z] of [[-0.12, -0.25], [0.12, -0.25], [-0.12, 0.25], [0.12, 0.25]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 0.08), fur); l.position.set(x, 0.16, z); g.add(l); }
+    g.add(body, head, eyes);
+  } else {
+    const scale = new THREE.MeshLambertMaterial({ color: 0xc23b2b, flatShading: true }), wingM = new THREE.MeshLambertMaterial({ color: 0xff8a50, side: THREE.DoubleSide });
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), scale); body.scale.set(1, 0.9, 1.5);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 0.3), scale); head.position.set(0, 0.12, -0.38);
+    const wl = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.35), wingM); wl.position.set(-0.4, 0.1, 0); wl.rotation.y = 0.3;
+    const wr = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.35), wingM); wr.position.set(0.4, 0.1, 0); wr.rotation.y = -0.3;
+    g.add(body, head, wl, wr); g.userData.wings = [wl, wr];
+  }
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return g;
+}
+let pet = null;
+function setPet(id) {
+  if (pet) scene.remove(pet.mesh);
+  P.pet = id; const def = PETS.find((p) => p.id === id);
+  pet = { def, mesh: petMesh(id), x: P.pos.x + 1.5, z: P.pos.z + 1.5, y: P.pos.y, cd: 0, t: 0 }; scene.add(pet.mesh);
+}
+const petBolts = [];
+function updatePet(dt) {
+  for (let i = petBolts.length - 1; i >= 0; i--) { const b = petBolts[i]; b.t += dt / 0.3; const tm = G.mobs.find((m) => m.id === b.id); const tx = tm ? tm.x : b.tx, tz = tm ? tm.z : b.tz, ty = tm ? tm.y + tm.h * 0.6 : b.ty; b.mesh.position.set(b.x + (tx - b.x) * b.t, b.y + (ty - b.y) * b.t, b.z + (tz - b.z) * b.t); if (b.t >= 1) { scene.remove(b.mesh); petBolts.splice(i, 1); if (tm && !tm.dying) { hitMob(tm.id, b.dmg, { color: "#ffb070" }); G.burst(tx, ty, tz, 0xff7a2a, 8, 3); } } }
+  if (!pet) return;
+  pet.t += dt; pet.cd -= dt;
+  const dmg = pet.def.dmg * (1 + 0.1 * (P.n.dmg || 0)) * G.theme.mult;
+  // the closest monster that is fighting near you
+  let tgt = null, bd = 14;
+  for (const m of G.mobs) { if (m.dying || m.dead) continue; const d = Math.hypot(m.x - P.pos.x, m.z - P.pos.z); if (d < bd && (m.aggro || m.boss || d < 6)) { bd = d; tgt = m; } }
+  let gx = P.pos.x + Math.sin(P.yaw + 2.3) * 1.6, gz = P.pos.z + Math.cos(P.yaw + 2.3) * 1.6;
+  if (pet.def.id === "wolfpup" && tgt && !P.dead) { gx = tgt.x; gz = tgt.z; if (Math.hypot(tgt.x - pet.x, tgt.z - pet.z) < pet.def.range + tgt.r && pet.cd <= 0) { pet.cd = pet.def.cd; hitMob(tgt.id, dmg, { color: "#d8c8b0" }); sfx.mobHurt([tgt.x, tgt.z]); } }
+  if (pet.def.id === "dragon" && tgt && !P.dead && pet.cd <= 0 && Math.hypot(tgt.x - pet.x, tgt.z - pet.z) < pet.def.range) {
+    pet.cd = pet.def.cd; const m = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 5), new THREE.MeshBasicMaterial({ color: 0xff8a2a })); scene.add(m);
+    petBolts.push({ mesh: m, x: pet.x, y: pet.y, z: pet.z, tx: tgt.x, ty: tgt.y + 1, tz: tgt.z, id: tgt.id, dmg, t: 0 }); sfx.fire([pet.x, pet.z]);
+  }
+  const dx = gx - pet.x, dz = gz - pet.z, d = Math.hypot(dx, dz), speed = d > 30 ? 60 : 9;
+  if (d > 0.4) { const st = Math.min(d, speed * dt); pet.x += (dx / d) * st; pet.z += (dz / d) * st; pet.mesh.rotation.y = Math.atan2(-dx, -dz); }
+  pet.y = world.height(pet.x, pet.z) + (pet.def.id === "dragon" ? 2.2 + Math.sin(pet.t * 3) * 0.2 : 0);
+  pet.mesh.position.set(pet.x, pet.y, pet.z);
+  if (pet.mesh.userData.wings) { const f = Math.sin(pet.t * 14) * 0.6; pet.mesh.userData.wings[0].rotation.z = f; pet.mesh.userData.wings[1].rotation.z = -f; }
+  else pet.mesh.position.y += d > 0.4 ? Math.abs(Math.sin(pet.t * 12)) * 0.08 : 0;
+}
+// ---------------------------------------------------------------- map markers: G marks the spot you look at, for you and your friends
+const pings = [];
+function placePing() {
+  const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, "YXZ")), p = new THREE.Vector3(P.pos.x, P.pos.y + 1.65, P.pos.z);
+  for (let i = 0; i < 300; i++) { p.addScaledVector(dir, 0.6); if (p.y < world.height(p.x, p.z) || world.solidAt(p.x, p.y, p.z)) break; }
+  const ev = { e: "ping", x: +p.x.toFixed(1), z: +p.z.toFixed(1), by: G.myId, name: P.name };
+  if (G.mode === "client") sendHost({ t: "ev", ...ev }); else { broadcast({ t: "ev", ...ev }); onPing(ev); }
+}
+function onPing(ev) {
+  const y = world.height(ev.x, ev.z), g = new THREE.Group(); g.position.set(ev.x, y, ev.z);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 40, 6, 1, true), new THREE.MeshBasicMaterial({ color: 0x5fe0ff, transparent: true, opacity: 0.5, depthWrite: false })); beam.position.y = 20;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.08, 6, 20), new THREE.MeshBasicMaterial({ color: 0x5fe0ff })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.2;
+  const tag = nameTag(ev.name || "Markør"); tag.position.y = 3; g.add(beam, ring, tag); scene.add(g);
+  pings.push({ x: ev.x, z: ev.z, mesh: g, t: 15 }); while (pings.length > 6) { scene.remove(pings[0].mesh); pings.shift(); }
+  sfx.pick ? sfx.pick() : sfx.coin(); if (ev.by !== G.myId) toast(`${ev.name} satte en markør (se kortet).`);
+}
+function updatePings(dt) { for (let i = pings.length - 1; i >= 0; i--) { const p = pings[i]; p.t -= dt; p.mesh.children[1].scale.setScalar(1 + Math.sin(G.time * 6) * 0.2); if (p.t <= 0) { scene.remove(p.mesh); pings.splice(i, 1); } } }
 // ---------------------------------------------------------------- dodge roll: Ctrl, or tap a direction twice
 function tryRoll(dirKey) {
   if (P.roll > 0 || P.dead || anyModal() || P.stamina < 25 || !P.onGround) return;
@@ -370,6 +452,7 @@ function nearestInteract() {
   if (online()) for (const st of world.statues) if (Math.hypot(st.x - P.pos.x, st.z - P.pos.z) < 3) best = { kind: "statue", st };
   if (online()) for (const r of Object.values(G.remotes)) if (r.dead && Math.hypot(r.pos.x - P.pos.x, r.pos.z - P.pos.z) < 2.8) best = { kind: "revive", r };
   if (Math.hypot(world.lighthouse.x - P.pos.x, world.lighthouse.z - P.pos.z) < 8.5) best = { kind: "lighthouse" };
+  if (merchant && Math.hypot(merchant.x - P.pos.x, merchant.z - P.pos.z) < 3.2) best = { kind: "merchant" };
   return best;
 }
 function interact() {
@@ -381,6 +464,7 @@ function interact() {
   } else if (it.kind === "tomb") {
     if (G.isHost) hostWakeTomb(it.t.id, G.myId); else sendHost({ t: "ev", e: "tomb", id: it.t.id });
   } else if (it.kind === "smith") openShop();
+  else if (it.kind === "merchant") openMerchant();
   else if (it.kind === "statue") {
     const down = Object.values(G.remotes).filter((r) => r.dead); if (!down.length) { toast("Der er ingen faldne holdkammerater at genoplive."); return; }
     const price = statuePrice(); if (P.coins < price) { sfx.deny(); toast(`Det koster ${price} mønter at genoplive ved statuen.`, "bad"); return; }
@@ -448,6 +532,7 @@ function win() {
   unlockWorld(G.worldIdx + 1);
   const next = WORLDS[G.worldIdx + 1];
   $("dead-by").textContent = `Fyrtårnet lyste jer hjem. Det tog ${G.day} ${G.day === 1 ? "dag" : "dage"} på ${G.diff.name.toLowerCase()}.` + (next ? ` Ny verden låst op: ${next.name}!` : " Du har klaret alle verdener!");
+  $("dead-by").textContent += ` Du fik ${giveDust(true)} relikviestøv.`;
   fillStats(); $("dead").hidden = false; $("hud").hidden = true; $("b-same").hidden = G.mode === "client";
 }
 function hostOpenChest(id, by) {
@@ -526,6 +611,7 @@ function hostNight() {
     boss = { kind, level };
   }
   const blood = G.day >= 2 && Math.random() < 0.25;
+  if (G.day >= 2 && Math.random() < 0.6) hostMerchant();
   const ev = { e: "night", boss, blood }; broadcast({ t: "ev", ...ev }); onNight(ev);
 }
 function onNight(ev) {
@@ -540,8 +626,47 @@ function hostDay() {
   broadcast({ t: "ev", e: "add", chests: added.chests.map(chestSpec), tombs: added.tombs.map(tombSpec) });
   const ev = { e: "day", day: G.day }; broadcast({ t: "ev", ...ev }); onDay(ev);
 }
+// ---------------------------------------------------------------- the travelling merchant: shows up some nights with rare power-ups
+let merchant = null;
+function hostMerchant() {
+  const alive = G.targets().filter((t) => t.alive); if (!alive.length) return;
+  const who = alive[Math.floor(Math.random() * alive.length)].pos;
+  for (let t = 0; t < 60; t++) {
+    const a = Math.random() * 6.28, d = 60 + Math.random() * 80, x = who.x + Math.cos(a) * d, z = who.z + Math.sin(a) * d;
+    if (!world.onLand(x, z, 1, 24) || world.nearVillage(x, z, 10) || Math.hypot(x, z) > ISLAND_R - 10) continue;
+    const offers = []; const used = new Set();
+    while (offers.length < 3) { const p = rollPowerup(Math.random, 3); if (p.rarity === "common" || p.rarity === "rare" || used.has(p.id)) continue; used.add(p.id); offers.push({ id: p.id, price: Math.round((p.rarity === "legendary" ? 1100 : 450) * G.theme.mult) }); }
+    const ev = { e: "merchant", x: +x.toFixed(1), z: +z.toFixed(1), offers }; broadcast({ t: "ev", ...ev }); onMerchant(ev); return;
+  }
+}
+function onMerchant(ev) {
+  removeMerchant();
+  const g = new THREE.Group(), y = world.height(ev.x, ev.z); g.position.set(ev.x, y, ev.z);
+  const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.6, 8), new THREE.MeshLambertMaterial({ color: 0x3b2a5a, flatShading: true })); cloak.position.y = 0.8;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), new THREE.MeshLambertMaterial({ color: 0xe0b48f })); head.position.y = 1.75;
+  const hood = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.5, 8), new THREE.MeshLambertMaterial({ color: 0x3b2a5a })); hood.position.y = 2.05;
+  const cart = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.8, 1.1), new THREE.MeshLambertMaterial({ color: 0x7a5534, flatShading: true })); cart.position.set(1.6, 0.7, 0);
+  const wheelG = new THREE.CylinderGeometry(0.4, 0.4, 0.1, 10); for (const z of [-0.6, 0.6]) { const w = new THREE.Mesh(wheelG, new THREE.MeshLambertMaterial({ color: 0x4a3420 })); w.rotation.x = Math.PI / 2; w.position.set(1.6, 0.4, z); g.add(w); }
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd27a })); lamp.position.set(0.5, 1.4, 0.3);
+  const light = new THREE.PointLight(0xffc070, 2, 14, 1.5); light.position.set(0.5, 1.6, 0.3);
+  g.add(cloak, head, hood, cart, lamp, light); scene.add(g);
+  merchant = { x: ev.x, z: ev.z, offers: ev.offers, mesh: g, bought: new Set() };
+  banner("En rejsende købmand er på øen", "Han står et sted på øen i nat (guldstjernen på kortet) og sælger sjældne power-ups.");
+}
+function removeMerchant() { if (merchant) { scene.remove(merchant.mesh); merchant = null; } }
+function openMerchant() {
+  $("shop-title").textContent = "Den rejsende købmand"; $("shop").hidden = false; setPaused(); document.exitPointerLock();
+  $("shop-coins").textContent = `Du har ${P.coins} mønter. Hver ting kan købes én gang.`;
+  const list = $("shop-list"); list.textContent = "";
+  merchant.offers.forEach((o, i) => {
+    const p = byId[o.id], r = RARITY[p.rarity], sold = merchant.bought.has(i);
+    const row = shopRow(`${p.name} (${r.name})`, p.desc, sold ? "Købt" : `Køb (${o.price})`, { primary: !sold, disabled: sold || P.coins < o.price, onclick: () => { if (P.coins < o.price || merchant.bought.has(i)) return; P.coins -= o.price; merchant.bought.add(i); grantPowerup(p, null); openMerchant(); } });
+    row.querySelector("b").style.color = r.color; list.appendChild(row);
+  });
+}
 function onDay(ev) {
   G.day = ev.day; G.night = false; G.blood = false; sfx.dawn();
+  if (merchant) { removeMerchant(); toast("Købmanden er rejst videre."); }
   banner(`Dag ${G.day}`, G.day === 3 ? "I nat kommer den første boss." : G.day > 3 ? "Der kommer en ny boss i nat." : "Nye kister og gravsten er dukket op.");
   world.spawnApples(Math.round(90 * G.diff.apples));
   if (P.dead && online()) revive();
@@ -587,7 +712,7 @@ function remoteFor(id, name) {
   r = G.remotes[id] = { wid: "", id, name, mesh, pos: new THREE.Vector3(), tpos: new THREE.Vector3(), yaw: 0, tyaw: 0, hp: 100, max: 100, dead: false, sw: 0, at: performance.now(), first: true };
   return r;
 }
-function removeRemote(id) { const r = G.remotes[id]; if (!r) return; scene.remove(r.mesh); delete G.remotes[id]; }
+function removeRemote(id) { const r = G.remotes[id]; if (!r) return; scene.remove(r.mesh); if (r.petMesh) scene.remove(r.petMesh); delete G.remotes[id]; }
 const nameOf = (id) => (id === G.myId ? P.name : G.remotes[id]?.name || "En ven");
 function applyRemoteState(id, s) {
   const r = remoteFor(id, s.n);
@@ -596,6 +721,9 @@ function applyRemoteState(id, s) {
   const shield = r.mesh.userData.model?.getObjectByName("Round_Shield"); if (shield) shield.visible = !!s.a && s.a !== "none";
   if (s.w && s.w !== r.wid) { r.wid = s.w; const w = WEAPONS.find((x) => x.id === s.w) || BOWS.find((x) => x.id === s.w); if (w) holdWeapon(r.mesh, w); }
   if (r.first) { r.pos.copy(r.tpos); r.yaw = s.yaw; r.first = false; }
+  if (s.pt && s.pt !== r.pt) { if (r.petMesh) scene.remove(r.petMesh); r.petMesh = petMesh(s.pt); scene.add(r.petMesh); r.ppos = new THREE.Vector3(s.px, 0, s.pz); }
+  if (!s.pt && r.petMesh) { scene.remove(r.petMesh); r.petMesh = null; }
+  r.pt = s.pt; if (r.ppos) r.ptarget = new THREE.Vector3(s.px, 0, s.pz);
   const a = r.mesh.userData.anim;
   if (s.dead && !r.dead) a?.once("death", { hold: true });
   if (!s.dead && r.dead) a?.loop("idle");
@@ -610,6 +738,7 @@ function updateRemotes(dt) {
     const sp = before.distanceTo(r.pos) / Math.max(dt, 1e-3), a = r.mesh.userData.anim;
     if (a && !r.dead) a.loop(sp > 0.5 ? "run" : "idle", clamp(sp / 6, 0.6, 1.6));
     a?.update(dt);
+    if (r.petMesh && r.ptarget) { r.ppos.lerp(r.ptarget, Math.min(1, dt * 8)); r.petMesh.position.set(r.ppos.x, world.height(r.ppos.x, r.ppos.z) + (r.pt === "dragon" ? 2.2 : 0), r.ppos.z); }
   }
 }
 
@@ -621,7 +750,7 @@ function broadcast(msg, except) { if (G.mode !== "host") return; for (const [id,
 function sendTo(id, msg) { const c = conns[id]; if (c && c.open) c.send(msg); }
 function sendHost(msg) { if (hostConn && hostConn.open) hostConn.send(msg); }
 function bannerAll(title, sub) { banner(title, sub); broadcast({ t: "ev", e: "banner", title, sub }); }
-function myState() { return { n: P.name, x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), yaw: +P.yaw.toFixed(2), hp: Math.round(P.hp), max: Math.round(S.maxHp), dead: P.dead ? 1 : 0, sw: P.swings, w: P.slot === "bow" && P.bow ? P.bow.id : P.weapon.id, a: P.armor.id }; }
+function myState() { return { n: P.name, x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), yaw: +P.yaw.toFixed(2), hp: Math.round(P.hp), max: Math.round(S.maxHp), dead: P.dead ? 1 : 0, sw: P.swings, pt: pet ? pet.def.id : 0, px: pet ? +pet.x.toFixed(1) : 0, pz: pet ? +pet.z.toFixed(1) : 0, w: P.slot === "bow" && P.bow ? P.bow.id : P.weapon.id, a: P.armor.id }; }
 function startHosting() {
   G.code = makeCode(); peer = new Peer(PREFIX + G.code);
   peer.on("open", () => { G.mode = "host"; toast(`Spillet er åbent for venner. Koden er ${G.code}`, "good"); renderCode(); });
@@ -646,6 +775,7 @@ function onHostData(id, d) {
     else if (d.e === "lh") hostLighthouse(id);
     else if (d.e === "revive") hostRevive(d.id, id, null);
     else if (d.e === "statue") hostStatue(d.at, id);
+    else if (d.e === "ping") { broadcast({ t: "ev", ...d }); onPing(d); }
   }
 }
 function joinGame(code) {
@@ -696,6 +826,8 @@ function onEvent(d) {
     case "lit": onLit(d); break;
     case "win": win(); break;
     case "revived": onRevived(d); break;
+    case "merchant": onMerchant(d); break;
+    case "ping": onPing(d); break;
   }
 }
 G.hz = (spec) => { makeHazard(G, spec); broadcast({ t: "ev", e: "hz", h: spec }); };
@@ -703,7 +835,7 @@ let netT = 0, allDeadT = 0;
 function netTick(dt) {
   netT -= dt; if (netT > 0) return; netT = 0.1;
   if (G.mode === "host") {
-    const pl = { [G.myId]: myState() }; for (const [id, r] of Object.entries(G.remotes)) pl[id] = { n: r.name, x: +r.tpos.x.toFixed(2), y: +r.tpos.y.toFixed(2), z: +r.tpos.z.toFixed(2), yaw: r.tyaw, hp: r.hp, max: r.max, dead: r.dead ? 1 : 0, sw: r.sw, w: r.wid, a: r.aid };
+    const pl = { [G.myId]: myState() }; for (const [id, r] of Object.entries(G.remotes)) pl[id] = { n: r.name, x: +r.tpos.x.toFixed(2), y: +r.tpos.y.toFixed(2), z: +r.tpos.z.toFixed(2), yaw: r.tyaw, hp: r.hp, max: r.max, dead: r.dead ? 1 : 0, sw: r.sw, pt: r.pt || 0, px: r.ppos ? r.ppos.x : 0, pz: r.ppos ? r.ppos.z : 0, w: r.wid, a: r.aid };
     broadcast({ t: "snap", day: G.day, tod: +G.tod.toFixed(2), night: G.night, mobs: mobSnapshot(G), pl });
     flushHurt();
     // everyone down at once: the run is over
@@ -719,7 +851,7 @@ function renderCode() {
 // ---------------------------------------------------------------- input
 const keys = {};
 let locked = false, tabOpen = false;
-const anyModal = () => !$("shop").hidden || !$("settings").hidden || !$("powers-panel").hidden || !$("pause").hidden;
+const anyModal = () => !$("relics").hidden || !$("shop").hidden || !$("settings").hidden || !$("powers-panel").hidden || !$("pause").hidden;
 addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase(); if (k === "tab") { e.preventDefault(); if (G.started && !tabOpen) { tabOpen = true; openPowers(); } return; }
   keys[k] = true; if (e.repeat || !G.started) return;
@@ -730,6 +862,7 @@ addEventListener("keydown", (e) => {
   if (k === "q") drinkPotion();
   if (k === " ") jump();
   if (k === "control") tryRoll();
+  if (k === "g") placePing();
   if (k === "1" && P.slot !== "melee") { P.slot = "melee"; buildWeapon(); }
   if (k === "2") { if (!P.bow) toast("Du har ingen armbrøst endnu. Køb en hos smeden.", "bad"); else if (P.slot !== "bow") { P.slot = "bow"; buildWeapon(); } }
   if ("wasd".includes(k) && k.length === 1) { const now = performance.now(); if (now - (P.lastTap[k] || 0) < 260) tryRoll(k); P.lastTap[k] = now; }
@@ -782,6 +915,16 @@ $("sens").oninput = (e) => { settings.sens = e.target.value / 100; $("sens-v").t
 $("quality").onchange = () => { settings.quality = $("quality").value; saveSettings(); $("quality-note").textContent = "Grafikken skifter, næste gang siden indlæses."; };
 $("b-settings-close").onclick = closeSettings;
 $("b-menu-settings").onclick = () => openSettings("menu");
+function renderRelics() {
+  $("relic-dust").textContent = `Du har ${relics.dust} relikviestøv. Du får støv hver gang en tur slutter: mere for flere dage, bosser og en sejr.`;
+  const list = $("relic-list"); list.textContent = "";
+  for (const r of RELICS) {
+    const lv = rl(r.id), max = lv >= RELIC_MAX, cost = relicCost(r);
+    list.appendChild(shopRow(`${r.name} (niveau ${lv}/${RELIC_MAX})`, `${r.desc} pr. niveau.`, max ? "Fuldt" : `Køb (${cost} støv)`, { primary: !max, disabled: max || relics.dust < cost, onclick: () => { if (relics.dust < cost || max) return; relics.dust -= cost; relics.lv[r.id] = lv + 1; saveRelics(); sfx.buy(); renderRelics(); } }));
+  }
+}
+$("b-relics").onclick = () => { renderRelics(); $("relics").hidden = false; };
+$("b-relics-close").onclick = () => { $("relics").hidden = true; };
 
 // ---------------------------------------------------------------- player movement
 const mv = new THREE.Vector3();
@@ -819,7 +962,7 @@ function updatePlayer(dt) {
 }
 
 // ---------------------------------------------------------------- the smiths' shop: weapons, armour, potions
-function openShop() { $("shop").hidden = false; setPaused(); document.exitPointerLock(); renderShop(); }
+function openShop() { $("shop-title").textContent = "Smeden"; $("shop").hidden = false; setPaused(); document.exitPointerLock(); renderShop(); }
 function closeShop() { $("shop").hidden = true; setPaused(); lockAgain(); }
 $("b-shop-close").onclick = closeShop;
 function shopRow(title, desc, btnText, opts) {
@@ -851,6 +994,12 @@ function renderShop() {
     const desc = `${b.desc} Skade ${b.dmg}, ${(1 / b.time).toFixed(1)} skud i sek.`;
     if (P.ownedBows[b.id]) list.appendChild(shopRow(b.name, desc, P.bow && P.bow.id === b.id ? "I brug" : "Brug", { disabled: P.bow && P.bow.id === b.id, onclick: () => { P.bow = b; P.slot = "bow"; buildWeapon(); renderShop(); } }));
     else list.appendChild(shopRow(b.name, desc, `Køb (${b.price})`, { primary: true, disabled: P.coins < b.price, onclick: () => { if (P.coins < b.price) return; P.coins -= b.price; P.ownedBows[b.id] = true; P.bow = b; P.slot = "bow"; buildWeapon(); sfx.buy(); renderShop(); } }));
+  }
+  head("Følgesvende");
+  for (const c of PETS) {
+    if (P.pet === c.id) list.appendChild(shopRow(c.name, c.desc, "Følger dig", { disabled: true }));
+    else if (P.ownedPets[c.id]) list.appendChild(shopRow(c.name, c.desc, "Kald på den", { onclick: () => { setPet(c.id); renderShop(); } }));
+    else list.appendChild(shopRow(c.name, c.desc, `Køb (${c.price})`, { primary: true, disabled: P.coins < c.price, onclick: () => { if (P.coins < c.price) return; P.coins -= c.price; P.ownedPets[c.id] = true; setPet(c.id); sfx.buy(); renderShop(); } }));
   }
   head("Eliksir");
   list.appendChild(shopRow(`${POTION.name} (du har ${P.potions})`, POTION.desc + " Drik den med Q.", `Køb (${POTION.price})`, { primary: true, disabled: P.coins < POTION.price, onclick: () => { if (P.coins < POTION.price) return; P.coins -= POTION.price; P.potions++; sfx.buy(); renderShop(); } }));
@@ -906,6 +1055,7 @@ function updateHUD(dt) {
   else if (it?.kind === "tomb") pr = `[E] Væk ${TOMB_TYPES[it.t.type].name.toLowerCase()}: ${TOMB_TYPES[it.t.type].desc.toLowerCase()}`;
   else if (it?.kind === "smith") pr = "[E] Køb våben og rustning hos smeden";
   else if (it?.kind === "revive") pr = reviveWho ? `Genopliver ${it.r.name}... ${Math.round((reviveT / REVIVE_TIME) * 100)} %` : `Hold [E] nede for at genoplive ${it.r.name}`;
+  else if (it?.kind === "merchant") pr = "[E] Se hvad købmanden sælger";
   else if (it?.kind === "statue") { const n = Object.values(G.remotes).filter((r) => r.dead).length; pr = n ? `[E] Genopliv ${n === 1 ? "din faldne holdkammerat" : `${n} faldne holdkammerater`} her (${statuePrice()} mønter)` : "Genoplivningsstatue: her kan faldne holdkammerater bringes tilbage"; }
   else if (it?.kind === "lighthouse") { const H = G.hearts; pr = H.got.length > H.placed.length ? "[E] Sæt bosshjerterne i fyrtårnet" : H.placed.length === 3 && !H.lit ? `[E] Tænd fyrtårnet og kald ${bossName("warden")} frem` : H.lit ? "Fyrtårnet er tændt" : `Fyrtårnet mangler ${3 - H.placed.length} bosshjerter. Bosserne bærer dem.`; }
   txt("prompt", P.dead ? "" : pr);
@@ -930,6 +1080,8 @@ function updateMinimap(dt) {
   for (const c of world.chests) { if (c.open) continue; mm.fillStyle = c.golden ? "#ff9a1a" : chestCol[c.tier]; const s = c.golden || c.tier >= 2 ? 3 : 2; mm.fillRect(X(c.x) - s / 2, Z(c.z) - s / 2, s, s); }
   for (const t of world.tombs) { if (t.used) continue; mm.fillStyle = "#" + TOMB_TYPES[t.type].color.toString(16).padStart(6, "0"); mm.fillRect(X(t.x) - 2, Z(t.z) - 2, 4, 4); }
   for (const m of G.mobs) { if (m.dying) continue; mm.fillStyle = m.boss ? "#ff2a2a" : m.elite ? "#b060ff" : "rgba(220,40,40,.8)"; const r = m.boss ? 4 : 1.3; mm.beginPath(); mm.arc(X(m.x), Z(m.z), r, 0, 6.28); mm.fill(); }
+  if (merchant) { mm.fillStyle = "#ffd23a"; mm.strokeStyle = "#5a3a00"; mm.beginPath(); for (let k = 0; k < 10; k++) { const a = (k / 10) * 6.28 - 1.57, rr = k % 2 ? 2.5 : 6; mm.lineTo(X(merchant.x) + Math.cos(a) * rr, Z(merchant.z) + Math.sin(a) * rr); } mm.closePath(); mm.fill(); mm.stroke(); }
+  for (const p of pings) { mm.strokeStyle = "#5fe0ff"; mm.lineWidth = 2; mm.beginPath(); mm.arc(X(p.x), Z(p.z), 4 + Math.sin(G.time * 6) * 1.5, 0, 6.28); mm.stroke(); mm.lineWidth = 1; }
   for (const r of Object.values(G.remotes)) { mm.fillStyle = r.dead ? "#888" : "#5fff8a"; mm.beginPath(); mm.arc(X(r.pos.x), Z(r.pos.z), 3, 0, 6.28); mm.fill(); }
   mm.save(); mm.translate(X(P.pos.x), Z(P.pos.z)); mm.rotate(-P.yaw); mm.fillStyle = "#4af"; mm.strokeStyle = "#012"; mm.beginPath(); mm.moveTo(0, -6); mm.lineTo(4, 4); mm.lineTo(-4, 4); mm.closePath(); mm.fill(); mm.stroke(); mm.restore();
 }
@@ -949,10 +1101,16 @@ function gameOver(by) {
   if (!$("dead").hidden) return;
   if (by) deadBy = by;
   G.paused = true; document.exitPointerLock(); setMusic("off");
-  $("dead-by").textContent = online() ? `Hele holdet faldt på dag ${G.day}.` : `${deadBy || "Noget"} fik ram på dig på dag ${G.day}.`;
+  $("dead-by").textContent = (online() ? `Hele holdet faldt på dag ${G.day}.` : `${deadBy || "Noget"} fik ram på dig på dag ${G.day}.`) + ` Du fik ${giveDust(false)} relikviestøv. Brug det under Relikvier i menuen.`;
   fillStats();
   $("dead").hidden = false; $("hud").hidden = true;
   $("b-same").hidden = G.mode === "client";
+}
+let dustGiven = false;
+function giveDust(won) {
+  if (dustGiven) return 0; dustGiven = true;
+  const d = Math.round((G.day * 4 + G.stats.bosses * 15 + G.stats.kills / 10 + (won ? 120 : 0)) * G.theme.mult);
+  relics.dust += d; saveRelics(); return d;
 }
 function fillStats() {
   const total = Object.values(P.n).reduce((a, b) => a + b, 0);
@@ -972,6 +1130,7 @@ function buildWorld(scatter) {
 function beginPlay() {
   initAudio(); G.started = true; G.paused = false; $("menu").hidden = true; $("hud").hidden = false;
   const v = world.villages[0]; P.pos.set(v.x, v.y, v.z + 4); P.yaw = Math.PI;
+  P.coins += 30 * rl("purse"); restat(); P.hp = S.maxHp;
   renderPowerups(); renderCode(); canvas.requestPointerLock();
 }
 function readMenu() {
@@ -1034,7 +1193,7 @@ function frame(now) {
   const dt = G.paused ? 0 : realDt;
   if (!G.paused) {
     G.time += dt;
-    updateSpecial(dt); updatePlayer(dt); updateArrows(dt); updateDayNight(dt);
+    updateSpecial(dt); updatePlayer(dt); updateArrows(dt); updatePet(dt); updatePings(dt); updateDayNight(dt);
     if (G.isHost) { updateSpawning(dt); updateMobs(G, dt); } else updatePuppets(G, dt);
     updateHazards(G, dt); updateCoins(dt); updateApples(); if (online()) updateRevive(dt); updateChests(dt); updateRemotes(dt);
     for (let i = bolts.length - 1; i >= 0; i--) { bolts[i].t -= dt; if (bolts[i].t <= 0) { scene.remove(bolts[i].line); bolts.splice(i, 1); } }
@@ -1048,4 +1207,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-if (location.hash === "#debug") window.__slash = { G, P, keys, WEAPONS, ARMORS, BOWS, buildWeapon, special, tryRoll, hostNight, myArrows, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };
+if (location.hash === "#debug") window.__slash = { G, P, keys, WEAPONS, ARMORS, BOWS, buildWeapon, special, tryRoll, hostNight, myArrows, setPet, hostMerchant, placePing, get merchant() { return merchant; }, get pet() { return pet; }, relics, renderRelics, openMerchant, pings, get world() { return world; }, get S() { return S; }, grantPowerup, rollPowerup, byId, spawnMob, spawnBoss, hostNight, hostDay, interact, nearestInteract, attack, swingHits, renderer, dropCoins, MOBS, startGame, get pixelRatio() { return pixelRatio; } };
