@@ -576,11 +576,11 @@ function win() {
   unlockWorld(G.worldIdx + 1);
   const next = WORLDS[G.worldIdx + 1];
   $("dead-by").textContent = `Fyrtårnet lyste jer hjem. Det tog ${G.day} ${G.day === 1 ? "dag" : "dage"} på ${G.diff.name.toLowerCase()}.` + (next ? ` Ny verden låst op: ${next.name}!` : " Du har klaret alle verdener!");
-  fillStats(); $("dead").hidden = false; $("hud").hidden = true; $("b-same").hidden = G.mode === "client";
+  fillStats(); $("dead").hidden = false; $("hud").hidden = true;
   // the run goes on in the next world with the same character; only the last world ends it
   const canGo = !!next;
   $("b-travel").hidden = !canGo || G.mode === "client"; if (canGo) $("b-travel").textContent = `Rejs videre til ${next.name}`;
-  $("b-again").hidden = canGo; $("b-same").hidden = canGo || G.mode === "client";
+  $("b-again").hidden = canGo; $("b-again").textContent = "Til hovedmenuen"; $("b-same").hidden = true;
   if (canGo) $("dead-by").textContent += G.mode === "client" ? " Venter på, at værten rejser videre..." : " Du beholder din karakter, dine power-ups og dit udstyr.";
   else $("dead-by").textContent += ` Du fik ${giveDust(true)} relikviestøv.`;
 }
@@ -606,7 +606,7 @@ function doTravel(idx, newSeed, scatter) {
   if (pet) { scene.add(pet.mesh); pet.x = world.villages[0].x + 1.5; pet.z = world.villages[0].z + 5.5; }
   G.day = 1; G.tod = 25; G.night = false; G.blood = false; G.hearts = { got: [], placed: [], lit: false };
   const v = world.villages[0]; P.pos.set(v.x, v.y, v.z + 4); P.vel.set(0, 0, 0); P.yaw = Math.PI; P.dead = false; P.hp = S.maxHp;
-  $("dead").hidden = true; $("hud").hidden = false; $("dead-title").textContent = "Du døde"; G.paused = false; setPaused();
+  $("dead").hidden = true; $("hud").hidden = false; $("dead-title").textContent = "Du døde"; $("b-travel").hidden = true; G.paused = false; setPaused();
   banner(`Velkommen til ${G.theme.name}`, `${G.theme.desc} Find de tre bosshjerter og tænd fyrtårnet igen.`);
   lockAgain();
 }
@@ -1195,8 +1195,9 @@ function gameOver(by) {
   G.paused = true; document.exitPointerLock(); setMusic("off");
   $("dead-by").textContent = (online() ? `Hele holdet faldt på dag ${G.day}.` : `${deadBy || "Noget"} fik ram på dig på dag ${G.day}.`) + ` Du fik ${giveDust(false)} relikviestøv. Brug det under Relikvier i menuen.`;
   fillStats();
+  $("dead-title").textContent = "Du døde";
+  $("b-travel").hidden = true; $("b-same").hidden = true; $("b-again").hidden = false; $("b-again").textContent = "Til hovedmenuen";
   $("dead").hidden = false; $("hud").hidden = true;
-  $("b-same").hidden = G.mode === "client";
 }
 let dustGiven = false;
 function giveDust(won) {
@@ -1211,8 +1212,7 @@ function fillStats() {
   for (const [a, b] of rows) { const l = document.createElement("span"); l.textContent = a; const v = document.createElement("b"); v.textContent = b; box.append(l, v); }
 }
 $("b-again").onclick = () => { location.href = location.pathname; };
-$("b-travel").onclick = () => hostTravel();
-$("b-same").onclick = () => { location.href = location.pathname + "?seed=" + seed; };
+$("b-travel").onclick = () => { if (!$("b-travel").hidden && G.hearts.lit) hostTravel(); };
 
 // ---------------------------------------------------------------- starting a game
 function buildWorld(scatter) {
